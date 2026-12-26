@@ -1,5 +1,21 @@
 # Состояние проекта
 
+## Открытый релиз v0.6.0 на GitHub · 26.12.2026
+
+- Чистый срез исходников без старой приватной истории опубликован в открытом
+  репозитории `https://github.com/HuliosNados/FactoryExporter` (лицензия MIT,
+  тег `v0.6.0`, приватный архив `FactoryExporter-archive` остаётся закрытым).
+- Опубликован GitHub Release `v0.6.0` с портативной сборкой Windows
+  `FactoryExporter-v0.6.0-win64-portable.zip` (со встроенным `TiaWorker.exe`,
+  словарями 5 языков и учебным архивом `samples/DemoLine_01_PortablePack.zip`),
+  отдельным `DemoLine_01_PortablePack.zip` и `SHA256SUMS.txt`.
+- Настроены метаданные репозитория (About, 18 topics, GitHub Discussions),
+  политика безопасности `SECURITY.md` и шаблон PR `.github/PULL_REQUEST_TEMPLATE.md`.
+- Включена и обновлена интерактивная двуязычная презентация на GitHub Pages
+  (`https://huliosnados.github.io/FactoryExporter/`): релиз `v0.6.0` перенесён
+  в выполненные этапы дорожной карты, в обсуждении оставлены 5 следующих
+  направлений развития.
+
 ## Мультиязычность (5 языков UI: RU / EN / DE / ZH / ES) и подготовка релиза v0.6.0 · 22.12.2026
 
 - В Factory Exporter Desktop добавлена полноценная мультиязычность

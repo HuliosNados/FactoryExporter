@@ -86,11 +86,12 @@ def public_files(source, *, include_tests=False):
         for path in source.glob(pattern):add(path)
     # The historical demo launcher points outside this tree to a private layout.
     for name in ('.gitignore','.gitattributes','AGENTS.md','LICENSE','THIRD_PARTY_NOTICES.md',
-                 'CONTRIBUTING.md','README.md','README_RU.md','Start-FactoryExporter.ps1',
+                 'CONTRIBUTING.md','SECURITY.md','README.md','README_RU.md','Start-FactoryExporter.ps1',
                  'desktop/app.py','desktop/requirements.txt',
                  'docs/STATUS.md','docs/UI_CHANGELOG.md','docs/UI_UX_ROADMAP.md',
                  'docs/FactoryExporter.html','docs/index.html','docs/.nojekyll',
                  'docs/GITHUB_RELEASE_GUIDE_RU.md','desktop/docs/ARCHITECTURE.md',
+                 '.github/PULL_REQUEST_TEMPLATE.md',
                  '.github/ISSUE_TEMPLATE/bug_report.yml',
                  '.github/ISSUE_TEMPLATE/feature_request.yml',
                  '.github/ISSUE_TEMPLATE/config.yml',

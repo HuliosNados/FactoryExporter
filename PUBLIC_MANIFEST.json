@@ -13,13 +13,18 @@
     },
     {
       "path": ".github/ISSUE_TEMPLATE/config.yml",
-      "bytes": 536,
-      "sha256": "b251f07c7f18f6f27319872ccac550f0ce6a2a8afcba33694c48883425736fe9"
+      "bytes": 800,
+      "sha256": "90d3418455b9fca468400786281fec10ae245b6a1e89a131b064e51242df7eba"
     },
     {
       "path": ".github/ISSUE_TEMPLATE/feature_request.yml",
       "bytes": 940,
       "sha256": "0d2e60ddd005a75104088956324c4a8d28ef21656493999a6ee0a466910ff753"
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "bytes": 850,
+      "sha256": "f5e95dc77c9ffcb643956c302b427010bd4397d7b7fdb520cbe1bf58ef8341da"
     },
     {
       "path": ".gitignore",
@@ -50,6 +55,11 @@
       "path": "README_RU.md",
       "bytes": 19752,
       "sha256": "ca2d2d88fedc1aa03ccbc72e6f31de46511bdafc7eb7dc581c78ccc0f879cccb"
+    },
+    {
+      "path": "SECURITY.md",
+      "bytes": 2654,
+      "sha256": "2c642bbc0506c0485369c750172dd257c1954ae17599d7bd827f8b3f9150b059"
     },
     {
       "path": "Start-FactoryExporter.ps1",
@@ -2703,8 +2713,8 @@
     },
     {
       "path": "docs/FactoryExporter.html",
-      "bytes": 149892,
-      "sha256": "e1c1595d6270f279161eb7747efc84b8c760635bebf874129e2580cd0958f13b"
+      "bytes": 151693,
+      "sha256": "ba1ff6cdb43942e595fdac52567bbf46de9eddd1d80986a0765849cd82945bd5"
     },
     {
       "path": "docs/GITHUB_RELEASE_GUIDE_RU.md",
@@ -2718,8 +2728,8 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 35805,
-      "sha256": "1c8d8085a776332df21125b5086e7eb3371eaa6851dc0b38d4ea7e9439bc737c"
+      "bytes": 37208,
+      "sha256": "0508aa2ebcf896bb91f66a511699148eac7910840d92a0d4be9e76f1bba62f77"
     },
     {
       "path": "docs/UI_CHANGELOG.md",
@@ -2728,8 +2738,8 @@
     },
     {
       "path": "docs/UI_UX_ROADMAP.md",
-      "bytes": 17082,
-      "sha256": "9f4f45ddcc7af894ae76a65bb778db2802e36ec18413daea74f00dc367bbced9"
+      "bytes": 17216,
+      "sha256": "7cc9d06384ed2e691d5c5e938d08719e874107e701db4b8719207e7cff0a35db"
     },
     {
       "path": "docs/WINCC_FLEXIBLE_RU.md",
@@ -2958,8 +2968,8 @@
     },
     {
       "path": "tools/public_distribution.py",
-      "bytes": 10711,
-      "sha256": "932cf4387d0d53366373b468caccd3b7e9c178ee63d10a820463bb383b28496a"
+      "bytes": 10778,
+      "sha256": "dc4f7efaef37e22ff56a35f410b42c0573ac231ea4458ec70e669b71a16af67c"
     },
     {
       "path": "tools/retry_tia_diagnostic_fixes.py",

@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Discussions (Q&A & Roadmap Ideas) / Обсуждения и идеи развития
+    url: https://github.com/HuliosNados/FactoryExporter/discussions
+    about: Ask questions, share Siemens environment setups, or vote on upcoming roadmap directions.
   - name: Interactive Demo & Product Roadmap / Интерактивное демо и карта развития
     url: https://huliosnados.github.io/FactoryExporter/
     about: Open the interactive browser overview, drive passport/diff demo, and roadmap.

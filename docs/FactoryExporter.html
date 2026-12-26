@@ -274,6 +274,9 @@
     .proposed { padding: 4px 10px; font-size: 13px; font-weight: 600; background: #e7eefb; color: #35588c; border-radius: 5px }
     .plans-note { margin: 10px 0 24px; color: var(--body); font-size: 15px }
     .directions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 36px }
+    @media (min-width: 611px) { .direction:last-child:nth-child(odd) { grid-column: 1 / -1 } }
+    .meta a, .milestone .answer a, footer p a { color: var(--teal); text-decoration: underline; text-underline-offset: 3px }
+    .meta a:hover, .milestone .answer a:hover, footer p a:hover { color: #005d56 }
     .direction {
       display: grid;
       grid-template-columns: 1fr auto;
@@ -327,6 +330,8 @@
     .dialog-body p + p { margin-top: 15px }
     .dialog-body b { color: var(--ink) }
     .dialog-body .action { margin-top: 28px; min-height: 46px }
+    .dialog-body .dialog-actions { margin-top: 28px; gap: 12px }
+    .dialog-body .dialog-actions .action { margin-top: 0 }
     @media (max-width: 1180px) {
       :root { --shell: 90%; --header: 70px }
       .hero-actions .action { font-size: 15px; padding: 0 17px; gap: 8px; min-height: 50px }
@@ -600,9 +605,9 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
-              <span>v0.6.0</span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">v0.6.0 · GitHub</a></span>
               <span data-i18n="hero.langs">RU · EN · DE · 中文 · ES</span>
-              <time datetime="2026-12-22" data-i18n="hero.date">22 декабря 2026</time>
+              <time datetime="2026-12-26" data-i18n="hero.date">26 декабря 2026</time>
             </div>
           </div>
           <figure class="hero-art">
@@ -1081,7 +1086,7 @@ p1082,0,1500,rpm</pre>
       <div class="timeline-intro">
         <p class="eyebrow" data-i18n="rm.eyebrow">История и планы</p>
         <h2 id="history-title" data-i18n="rm.title">Дорожная карта</h2>
-        <p data-i18n="rm.intro">Что уже работает в Factory Exporter и что обсуждаем дальше. Состояние на 22 декабря 2026&nbsp;года.</p>
+        <p data-i18n="rm.intro">Что уже работает в Factory Exporter и что обсуждаем дальше. Состояние на 26 декабря 2026&nbsp;года.</p>
         <div class="switch" id="filter" role="group" aria-label="Этапы дорожной карты" data-i18n-aria="rm.filterAria">
           <button data-filter="all" aria-pressed="true" data-i18n="rm.fAll">Все этапы</button>
           <button data-filter="done" aria-pressed="false" data-i18n="rm.fDone">Готово</button>
@@ -1200,15 +1205,26 @@ p1082,0,1500,rpm</pre>
               <p class="answer" data-i18n="rm.m10a">Все сети блока отображаются единым потоком со сворачиванием, фильтром, масштабом и подсветкой повторяющихся операндов. Комментарии не в UTF-8 автоматически декодируются в CP1251/CP1252, а неграфические сети выводят исходный AWL на месте.</p>
             </details>
           </li>
-          <li class="milestone today" data-stage="done" id="current">
+          <li class="milestone" data-stage="done">
             <details>
               <summary>
-                <span class="date" data-i18n-html="rm.m11d">22 декабря 2026 <b>Текущее состояние</b></span>
-                <span data-i18n="rm.m11t">5 языков интерфейса, мастер ZIP и открытый релиз v0.6.0</span>
-                <span class="summary" data-i18n="rm.m11s">Добавлены 5 языков интерфейса (RU / EN / DE / 中文 / ES) с автоопределением и терминами Siemens, завершён этап UX 07.9 (перенос ZIP) и подготовлен учебный пакет для GitHub.</span>
+                <span class="date" data-i18n="rm.m11d">22 декабря 2026</span>
+                <span data-i18n="rm.m11t">5 языков интерфейса и мастер переноса ZIP</span>
+                <span class="summary" data-i18n="rm.m11s">Добавлены 5 языков интерфейса (RU / EN / DE / 中文 / ES) с автоопределением и терминами Siemens, завершён этап UX 07.9 (перенос ZIP) и подготовлен синтетический учебный пакет.</span>
                 <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
               </summary>
               <p class="answer" data-i18n="rm.m11a">Переключатель языка в один клик обновляет интерфейс и терминологию ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP). При проверке ZIP-архива карточки цветом различают новый проект, совпадение, совпадение по имени и конфликт ID во всех темах. Синтетический учебный архив DemoLine_01 позволяет попробовать все режимы без установленного софта Siemens.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date" data-i18n-html="rm.m12d">26 декабря 2026 <b>Текущее состояние</b></span>
+                <span data-i18n="rm.m12t">Открытый релиз v0.6.0 на GitHub</span>
+                <span class="summary" data-i18n="rm.m12s">Опубликован чистый открытый репозиторий под лицензией MIT, портативная сборка Windows без Python, учебный архив DemoLine_01 и интерактивная презентация на GitHub Pages.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n-html="rm.m12a">Исходники без приватной истории доступны в <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">репозитории GitHub</a>, а готовый архив <code>FactoryExporter-v0.6.0-win64-portable.zip</code>, учебный пакет <code>DemoLine_01_PortablePack.zip</code> и контрольные суммы <code>SHA256SUMS.txt</code> — на странице <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">GitHub Releases v0.6.0</a>. Для баг-репортов и идей открыты GitHub Issues и Discussions.</p>
             </details>
           </li>
         </ol>
@@ -1217,19 +1233,13 @@ p1082,0,1500,rpm</pre>
             <h3 id="plans-title" data-i18n="plans.title">Направления развития</h3>
             <span class="proposed" data-i18n="plans.badge">На обсуждении</span>
           </div>
-          <p class="plans-note" data-i18n="plans.note">Шесть предложений для следующих версий. Очерёдность и сроки пока открыты.</p>
+          <p class="plans-note" data-i18n="plans.note">Пять предложений для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
           <div class="directions">
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
               <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
               <b data-i18n="plans.p1t">Интеграция WinCC Classic / V7</b>
               <span data-i18n="plans.p1d">Расширить поддержку HMI после WinCC flexible 2008 на самостоятельные SCADA-проекты WinCC Classic / V7.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-github" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#git"/></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
-              <b data-i18n="plans.p2t">Открытый релиз на GitHub</b>
-              <span data-i18n="plans.p2d">Опубликовать исходники, инструкцию по запуску и форму для обратной связи.</span>
             </button>
             <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#versions"/></svg>
@@ -1294,7 +1304,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
-      <p data-i18n="footer.meta">Windows · v0.6.0 · RU / EN / DE / 中文 / ES · 22 декабря 2026</p>
+      <p data-i18n-html="footer.meta">Windows · v0.6.0 · RU / EN / DE / 中文 / ES · 26 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span data-i18n="footer.top">Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </footer>
@@ -1340,13 +1350,6 @@ p1082,0,1500,rpm</pre>
     <p>Сначала определим целевые версии WinCC V7 и проверим, какие мнемосхемы, теги, сообщения и скрипты доступны для безопасной офлайн-выгрузки. Для каждой версии покажем полученные данные и пробелы.</p>
     <p class="example"><b>Пример работы</b>Инженер добавляет SCADA-проект WinCC в очередь, связывает результат с ПЛК в System Pack и находит тег в индексе. Из результата поиска он открывает исходную мнемосхему в сохранённой версии.</p>
   </template>
-  <template id="plan-github">
-    <p class="eyebrow">На обсуждении · Публикация</p>
-    <h2>Открытый релиз на GitHub</h2>
-    <p>Подготовить открытый репозиторий с исходниками, лицензией, перечнем совместимых сред и учебным примером. Путь от установки до просмотра примера проверим на чистом компьютере.</p>
-    <p>Публичная история должна содержать только проверенные материалы. Рабочие проекты, выгрузки, журналы и локальные настройки останутся за пределами репозитория.</p>
-    <p class="example"><b>Обратная связь</b>В GitHub Issues можно будет сообщить версию среды, этап сбоя и шаги для его повторения без отправки производственного проекта.</p>
-  </template>
   <template id="plan-backup">
     <p class="eyebrow">На обсуждении · Архив</p>
     <h2>Резервные копии ПЛК</h2>
@@ -1376,13 +1379,17 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно будет перейти к объекту привода.</p>
   </template>
   <template id="latest">
-    <p class="eyebrow">22 декабря 2026</p>
+    <p class="eyebrow">26 декабря 2026 · v0.6.0</p>
     <h2>Что нового</h2>
+    <p><b>Открытый релиз v0.6.0 на GitHub.</b> Опубликованы чистый исходный код (MIT), готовый портативный архив для Windows без установки Python, учебный пакет DemoLine_01 и интерактивное демо на GitHub Pages.</p>
     <p><b>5 языков интерфейса (RU / EN / DE / 中文 / ES).</b> Автоопределение языка системы, переключатель в боковой панели и в настройках, локализованные вкладки ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP) и единые отраслевые термины.</p>
     <p><b>WinCC flexible 2008.</b> Выгрузка автономных .hmi и панелей HmiEs в .s7p через изолированную копию SQL, просмотр экранов, тегов, аварий и VBS, сравнение по GUID, поиск и MCP. Исправления и приёмка Windows GUI завершены.</p>
     <p><b>Схемы LAD и FBD в STEP 7 Classic.</b> Офлайн-разбор AWL/STL и векторная лента сетей со сворачиванием, фильтром, масштабированием и автоопределением кодировки комментариев.</p>
     <p><b>Мастер переноса ZIP (UX 07.9).</b> Цветовые метки категорий импорта (новый проект, совпадение, совпало имя, конфликт ID) и компактные шапки во всех темах.</p>
-    <a class="action primary" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+    <div class="row dialog-actions">
+      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">Скачать v0.6.0 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="action" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+    </div>
   </template>
   <script>
     /* Все действия ограничены текущим документом. Нет запросов к проектам, диску или сети. */
@@ -1403,7 +1410,7 @@ p1082,0,1500,rpm</pre>
       'hero.ctaDemo': 'Try interactive demo',
       'hero.ctaFlow': 'How it works',
       'hero.langs': 'RU · EN · DE · 中文 · ES',
-      'hero.date': 'December 22, 2026',
+      'hero.date': 'December 26, 2026',
       'art.title': 'From PLC project to verified RAW pack',
       'art.descr': 'PLC rack with CPU and I/O modules. Teal data paths lead from the rack to a stack of files representing an offline read-only project export.',
       'art.plc': 'PLC',
@@ -1499,7 +1506,7 @@ p1082,0,1500,rpm</pre>
       'demo.statusLib': 'Engineering Library',
       'rm.eyebrow': 'History & roadmap',
       'rm.title': 'Roadmap',
-      'rm.intro': 'What already works in Factory Exporter and what we are exploring next. Status as of December 22, 2026.',
+      'rm.intro': 'What already works in Factory Exporter and what we are exploring next. Status as of December 26, 2026.',
       'rm.filterAria': 'Roadmap filter',
       'rm.fAll': 'All stages',
       'rm.fDone': 'Shipped',
@@ -1544,17 +1551,19 @@ p1082,0,1500,rpm</pre>
       'rm.m10t': 'LAD & FBD diagrams for STEP 7 Classic',
       'rm.m10s': 'Added offline STL/AWL network parsing and a vector LAD/FBD diagram stream directly inside the RAW viewer.',
       'rm.m10a': 'All block networks render as a continuous collapsible stream with filtering, zoom, repeated-operand highlighting, automatic CP1251/CP1252 comment decoding, and inline STL fallback.',
-      'rm.m11d': 'Dec 22, 2026 <b>Current release</b>',
-      'rm.m11t': '5 UI languages, ZIP transfer polish & open-source v0.6.0',
-      'rm.m11s': 'Shipped 5 built-in UI languages (RU / EN / DE / 中文 / ES) with OS auto-detection and Siemens IEC terminology, UX 07.9 color-coded ZIP transfer, and a synthetic GitHub demo pack.',
+      'rm.m11d': 'Dec 22, 2026',
+      'rm.m11t': '5 UI languages & ZIP transfer polish',
+      'rm.m11s': 'Shipped 5 built-in UI languages (RU / EN / DE / 中文 / ES) with OS auto-detection and Siemens IEC terminology, UX 07.9 color-coded ZIP transfer, and a synthetic demo pack.',
       'rm.m11a': 'One-click language switching updates the UI and PLC tab labels (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD). ZIP inspection color-codes New, Same Project, Duplicate, Name Match, and ID Conflict across all themes, and DemoLine_01_PortablePack.zip lets anyone try every feature without Siemens installed.',
+      'rm.m12d': 'Dec 26, 2026 <b>Current release</b>',
+      'rm.m12t': 'Open-source v0.6.0 release on GitHub',
+      'rm.m12s': 'Published clean MIT-licensed source code, a standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this interactive overview on GitHub Pages.',
+      'rm.m12a': 'Clean source code is live in the <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub repository</a>, while <code>FactoryExporter-v0.6.0-win64-portable.zip</code>, <code>DemoLine_01_PortablePack.zip</code>, and <code>SHA256SUMS.txt</code> are available on <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">GitHub Releases v0.6.0</a>. Feedback and ideas are welcome via GitHub Issues and Discussions.',
       'plans.title': 'Future directions',
       'plans.badge': 'Under discussion',
-      'plans.note': 'Six proposals for upcoming releases. Priority and timing remain open to community feedback.',
+      'plans.note': 'Five proposals for upcoming releases. Priority and timing remain open to community feedback on GitHub.',
       'plans.p1t': 'WinCC Classic / V7 integration',
       'plans.p1d': 'Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.',
-      'plans.p2t': 'Open-source GitHub release',
-      'plans.p2d': 'Publish clean source code, portable Windows builds, demo pack, and issue templates.',
       'plans.p3t': 'PLC backup archive',
       'plans.p3d': 'Manage controller backups with version history, pinning, and retention policies.',
       'plans.p4t': 'TIA Portal export profiles',
@@ -1575,7 +1584,7 @@ p1082,0,1500,rpm</pre>
       'faq.a4': 'Attach PDF schematics to any project or system; scanned PDFs support optional manual OCR via Tesseract. Transfer (ZIP) packages selected RAW versions and PDF revisions with SHA-256 verification. Search indexes live separately and can be rebuilt after import.',
       'faq.q5': 'How do Search Index, AI chat export, and MCP fit together?',
       'faq.a5': 'The Search Index is a local SQLite FTS5 snapshot of selected RAW versions and PDFs. From it you can export structured Markdown files for AI chat or connect an MCP client to read objects with source citations. The MCP server is strictly read-only.',
-      'footer.meta': 'Windows · v0.6.0 · RU / EN / DE / 中文 / ES · December 22, 2026',
+      'footer.meta': 'Windows · v0.6.0 · RU / EN / DE / 中文 / ES · December 26, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a>',
       'footer.top': 'Back to top',
       'dlg.close': 'Close',
     };
@@ -1586,12 +1595,11 @@ p1082,0,1500,rpm</pre>
       drives: '<p class="eyebrow">SINAMICS</p><h2>Siemens STARTER</h2><p><b>Requirements.</b> A .s7p project, STARTER with 32-bit COM, and Windows PowerShell x86. Export runs on an isolated temporary copy; “Drives only” mode only requires a verified STARTER environment.</p><p><b>What you get offline.</b> 1-screen Drive &amp; Motor Passport, parameter tables, MLFB topology, decoded BICO signal links, and DCC charts — with original XML preserved for verification.</p><a class="action primary" href="#demo" data-show="inspect">View Drive Passport <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
       winccflex: '<p class="eyebrow">HMI · SQL Server</p><h2>WinCC flexible 2008</h2><p><b>Requirements.</b> A standalone .hmi project or an integrated .s7p containing HmiEs plus a local SQL Server instance (e.g. WINCCPLUSMIG2014). WinCC flexible itself is never launched.</p><p><b>What you get offline.</b> Screen layouts and controls, PLC/internal tags, discrete &amp; analog alarms, text lists, and decoded VBScript — fully integrated with GUID diff, Search Index, AI chat export, and MCP.</p><a class="action primary" href="#workflow">Export workflow <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
       'plan-wincc': '<p class="eyebrow">Proposed · SCADA</p><h2>WinCC Classic / V7 integration</h2><p>Factory Exporter already covers HMI data from TIA Portal and WinCC flexible 2008. A natural next step is standalone WinCC Classic / V7 SCADA projects end-to-end from source selection to version comparison.</p><p>We would first identify target WinCC V7 versions and verify which mimics, tags, alarms, and scripts can be safely exported offline with explicit coverage reporting.</p><p class="example"><b>Example workflow</b>Add a WinCC SCADA project to the queue, link it with the PLC inside a System Pack, search a tag in the index, and jump straight to the saved mimic.</p>',
-      'plan-github': '<p class="eyebrow">Proposed · Open Source</p><h2>Open-source GitHub release</h2><p>Publish a clean public repository with MIT license, compatibility matrix, portable Windows builds, and a synthetic demo pack verified on a clean Windows machine.</p><p>Public history stays strictly free of production projects, exports, logs, and host paths.</p><p class="example"><b>Community feedback</b>Structured GitHub Issue templates let engineers report environment versions, failure stages, and reproduction steps without sharing proprietary plant projects.</p>',
       'plan-backup': '<p class="eyebrow">Proposed · Archive</p><h2>PLC backup archive</h2><p>Today RAW snapshots come from saved engineering projects. For backups pulled directly from controllers, we envision a dedicated per-PLC history archive.</p><p>Each backup records timestamp, source, contents, and engineer notes — with version pinning and configurable retention rules.</p><p class="example"><b>Key validation</b>Each PLC family requires explicit verification of backup completeness and restore readiness before marking a backup as restorable.</p>',
       'plan-tia': '<p class="eyebrow">Proposed · TIA Portal</p><h2>TIA Portal export profiles</h2><p>Benchmark export time, file count, and disk size per object category to identify what RAW browsing, diffing, search, and AI export actually need.</p><p>Offer Full and Compact profiles while recording engineer-excluded groups separately from failed objects in the receipt.</p><p class="example"><b>Measuring the gain</b>Compare both profiles on identical projects to quantify time and storage savings without sacrificing offline usability.</p>',
       'plan-reliability': '<p class="eyebrow">Proposed · Export Queue</p><h2>Export resilience</h2><p>Pair common adapter failures with one-click recovery actions inside the Export Queue — extending timeouts, switching temp folders, or retrying a single stage — and save working presets per project.</p><p>Let engineers tune deferred SHA-256 re-verification and source freshness checks while keeping original project protection mandatory.</p><p class="example"><b>Example outcome</b>Export saved. Two objects unavailable. Secondary SHA-256 check deferred. Source freshness skipped.</p>',
       'plan-signal': '<p class="eyebrow">Proposed · Engineering Library</p><h2>Cross-system signal tracing</h2><p>Link matching objects across projects inside a System Pack so every hop opens the exact source file, block version, or PDF schematic page.</p><p>Hardware addresses and explicit references confirm links automatically, while name-only matches are clearly separated for engineer review.</p><p class="example"><b>Example trace</b>PDF schematic → PLC input → symbol → program block → HMI tag → drive parameter.</p>',
-      latest: '<p class="eyebrow">December 22, 2026</p><h2>What’s new</h2><p><b>5 UI languages (RU / EN / DE / 中文 / ES).</b> OS locale auto-detection, one-click switcher in the sidebar and settings, localized IEC PLC tabs (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD), and unified industrial terminology.</p><p><b>WinCC flexible 2008.</b> Export standalone .hmi and integrated HmiEs panels via isolated read-only SQL Server copies with screen layouts, tags, alarms, decoded VBS, GUID diff, Search Index, and MCP.</p><p><b>STEP 7 Classic LAD &amp; FBD diagrams.</b> Offline STL/AWL network parser and continuous vector diagram stream with collapse, filter, zoom, and CP1251/CP1252 comment decoding.</p><p><b>ZIP Transfer polish (UX 07.9).</b> Color-coded import conflict badges (New, Same Project, Duplicate, Name Match, ID Conflict) and compact wizard headers across all themes.</p><a class="action primary" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+      latest: '<p class="eyebrow">December 26, 2026 · v0.6.0</p><h2>What’s new</h2><p><b>Open-source v0.6.0 release on GitHub.</b> Clean MIT source code, standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this live GitHub Pages presentation are now published.</p><p><b>5 UI languages (RU / EN / DE / 中文 / ES).</b> OS locale auto-detection, one-click switcher in the sidebar and settings, localized IEC PLC tabs (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD), and unified industrial terminology.</p><p><b>WinCC flexible 2008.</b> Export standalone .hmi and integrated HmiEs panels via isolated read-only SQL Server copies with screen layouts, tags, alarms, decoded VBS, GUID diff, Search Index, and MCP.</p><p><b>STEP 7 Classic LAD &amp; FBD diagrams.</b> Offline STL/AWL network parser and continuous vector diagram stream with collapse, filter, zoom, and CP1251/CP1252 comment decoding.</p><p><b>ZIP Transfer polish (UX 07.9).</b> Color-coded import conflict badges (New, Same Project, Duplicate, Name Match, ID Conflict) and compact wizard headers across all themes.</p><div class="row dialog-actions"><a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">Download v0.6.0 on GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a><a class="action" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a></div>',
     };
 
     const RU_CACHE = {

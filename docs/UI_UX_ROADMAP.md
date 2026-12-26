@@ -59,9 +59,9 @@
 
 ## Известный базовый фон тестов (до старта UX 07)
 
-По данным `docs/STATUS.md`, до начала работ по UX 07 в репозитории зафиксированы 3 предсуществующих сбоя UI-тестов (не связанные с планируемыми правками):
+По данным `docs/STATUS.md`, до начала работ по UX 07 в репозитории были зафиксированы 3 предсуществующих сбоя UI-тестов (не связанные с планируемыми правками):
 - `test_network_diagram_draws_only_explicit_membership_edges`
 - `test_theme_circle_reveals_actual_controls_and_falls_back_without_snapshot`
 - `test_theme_reveal_is_nonblocking_and_respects_reduced_motion`
 
-При приёмке каждого этапа `UX 07.x` новые сбои не допускаются; все профильные тесты этапа и `test_public_distribution.py` должны проходить полностью.
+**Обновление (13.12.2026):** все 3 нестабильных UI-теста устранены и проходят в полном прогоне Desktop (см. `docs/STATUS.md`). При приёмке новых изменений все профильные тесты и `test_public_distribution.py` должны проходить полностью.
