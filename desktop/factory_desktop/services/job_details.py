@@ -287,6 +287,13 @@ def describe_job(workspace, job_id, *, counts=None):
             environment = 'Siemens STARTER'
         elif details.get('tia_native_run'):
             environment = 'TIA Portal'
+    if environment == 'TIA Portal':
+        tia_compact = (
+            source.get('tia_mode') == 'compact'
+            or ((receipt or {}).get('result', {}).get('classified', {}) or {}).get('export_profile') == 'COMPACT'
+        )
+        if tia_compact:
+            environment = 'TIA Portal · Инженерная'
     kind = status.get('execution_kind')
     if details.get('operator_outcome')=='SKIPPED':
         explanation='Проект пропущен пользователем. Уже полученные данные сохранены.'

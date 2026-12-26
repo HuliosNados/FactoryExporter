@@ -33,7 +33,7 @@ _MAX_TABLE_COLUMNS = 64
 _MAX_SOURCE_LINES = 5000
 _WIDE_TABLE_COLUMNS = {
     'comment', 'комментарий', 'description', 'описание', 'sourceline', 'строка awl',
-    'текст аварии', 'тексты', 'подписи', 'события', 'привязанные теги', 'сообщение',
+    'текст аварии', 'текст', 'тексты', 'подписи', 'события', 'привязанные теги', 'сообщение',
 }
 _KIND_LABELS = {
     'controller': 'Контроллер', 'drive': 'Привод', 'network': 'Промышленная сеть',
@@ -461,12 +461,60 @@ _TOKENS = re.compile(
 )
 
 
-def _code_format(foreground, *, bold=False):
+def _code_format(foreground, *, bold=False, italic=False):
     style = QTextCharFormat()
     style.setForeground(QColor(foreground))
     if bold:
         style.setFontWeight(QFont.Weight.Bold)
+    if italic:
+        style.setFontItalic(True)
     return style
+
+
+_VBS_TOKENS = re.compile(
+    r"(?P<comment>'[^\n]*|\bRem\b(?=\s|$)[^\n]*)"
+    r'|(?P<string>"(?:""|[^"\n])*")'
+    r'|(?P<hmi_api>\b(?:SmartTags|HmiRuntime|ShowSystemAlarm|StopLogging|StartLogging|'
+    r'CloseAllLogs|OpenAllLogs|ArchiveLogFile|CopyLog|ClearLog|ActivateScreen|'
+    r'ActivateScreenByNumber|ActivatePreviousScreen|SetBit|ResetBit|InvertBit|'
+    r'SetTag|IncreaseTag|DecreaseTag|LookupText|CreateObject|GetObject|FileSystem)\b)'
+    r'|(?P<keyword>\b(?:Dim|ReDim|Preserve|Sub|Function|End|If|Then|Else|ElseIf|'
+    r'For|To|Step|Next|Each|In|While|Wend|Do|Loop|Until|Select|Case|Call|Set|Let|'
+    r'Const|On|Error|Resume|GoTo|Exit|ByVal|ByRef|Option|Explicit|Private|Public|'
+    r'New|Not|And|Or|Xor|Eqv|Imp|Mod|Is|True|False|Nothing|Null|Empty|With|Class|'
+    r'Property|Get|Erase)\b)'
+    r'|(?P<builtin>\b(?:CInt|CLng|CSng|CDbl|CStr|CBool|CByte|CDate|CCur|Now|Date|'
+    r'Time|Timer|Year|Month|Day|Hour|Minute|Second|DateAdd|DateDiff|FormatDateTime|'
+    r'FormatNumber|Len|Left|Right|Mid|InStr|InStrRev|Replace|Split|Join|Trim|LTrim|'
+    r'RTrim|UCase|LCase|StrComp|Space|String|Chr|Asc|Int|Fix|Abs|Round|Sqr|'
+    r'IsNumeric|IsArray|IsObject|IsNull|IsEmpty|IsDate|TypeName|VarType|UBound|'
+    r'LBound|Array|MsgBox|InputBox|Err|vbCrLf|vbCr|vbLf|vbTab|vbNewLine|vbNullString)\b)'
+    r'|(?P<number>\b&[Hh][0-9A-Fa-f]+&?|\b\d+(?:\.\d+)?\b)',
+    re.IGNORECASE,
+)
+
+
+class _VbsHighlighter(QSyntaxHighlighter):
+    """Syntax highlighter for WinCC / TIA Portal VBScript sources."""
+
+    def set_theme(self, dark):
+        self.tokens = {
+            'comment': _code_format('#86efac' if dark else '#15803d', italic=True),
+            'string': _code_format('#fda4af' if dark else '#be123c'),
+            'keyword': _code_format('#7dd3fc' if dark else '#1d4ed8', bold=True),
+            'hmi_api': _code_format('#5eead4' if dark else '#0f766e', bold=True),
+            'builtin': _code_format('#c4b5fd' if dark else '#6d28d9'),
+            'number': _code_format('#fbbf24' if dark else '#b45309'),
+        }
+        self.rehighlight()
+
+    def highlightBlock(self, text):
+        offsets = None if text.isascii() else list(accumulate((1 + (ord(char) > 0xffff) for char in text), initial=0))
+        for token in _VBS_TOKENS.finditer(text):
+            start, end = token.span()
+            if offsets:
+                start, end = offsets[start], offsets[end]
+            self.setFormat(start, end - start, self.tokens[token.lastgroup])
 
 
 class _AwlHighlighter(QSyntaxHighlighter):
@@ -529,20 +577,21 @@ class _LineNumbers(QWidget):
 
 
 class _AwlEditor(QPlainTextEdit):
-    def __init__(self, parent):
+    def __init__(self, parent, *, highlighter_cls=_AwlHighlighter, network_bands=True):
         super().__init__(parent)
         self.setObjectName('rawAwlSource')
         self.line_offset=0
+        self._network_bands = network_bands
         self.setReadOnly(True)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self.setFont(font)
         self.setStyleSheet('QPlainTextEdit#rawAwlSource {font-family: Consolas; font-size: 13px;}')
-        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(' ') * 8)
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(' ') * (8 if network_bands else 4))
         self._numbers = _LineNumbers(self)
         self.blockCountChanged.connect(self._place_gutter)
         self.updateRequest.connect(self._update_gutter)
-        self._highlighter = _AwlHighlighter(self.document())
+        self._highlighter = highlighter_cls(self.document())
         self._search_match = None
         self._apply_theme()
         self.document().contentsChange.connect(self._source_changed)
@@ -565,18 +614,19 @@ class _AwlEditor(QPlainTextEdit):
 
     def _refresh_extra_selections(self):
         """Publish the search hit and the full-width NETWORK bands in Qt's paint order."""
-        network = QTextCharFormat()
-        network.setBackground(QColor('#163a49' if self._dark else '#e0f2f1'))
-        network.setProperty(QTextFormat.Property.FullWidthSelection, True)
         selections = []
-        block = self.document().begin()
-        while block.isValid():
-            if _NETWORK.match(block.text()):
-                band = QTextEdit.ExtraSelection()
-                band.cursor = QTextCursor(block)
-                band.format = network
-                selections.append(band)
-            block = block.next()
+        if self._network_bands:
+            network = QTextCharFormat()
+            network.setBackground(QColor('#163a49' if self._dark else '#e0f2f1'))
+            network.setProperty(QTextFormat.Property.FullWidthSelection, True)
+            block = self.document().begin()
+            while block.isValid():
+                if _NETWORK.match(block.text()):
+                    band = QTextEdit.ExtraSelection()
+                    band.cursor = QTextCursor(block)
+                    band.format = network
+                    selections.append(band)
+                block = block.next()
         if self._search_match is not None:
             hit_format = QTextCharFormat()
             hit_format.setBackground(QColor('#684717' if self._dark else '#fef08a'))
@@ -953,6 +1003,8 @@ class RawPreview(QWidget):
         self._logic_view = None
         self._awl = _AwlEditor(self)
         self._body.addWidget(self._awl, 1)
+        self._vbs = _AwlEditor(self, highlighter_cls=_VbsHighlighter, network_bands=False)
+        self._body.addWidget(self._vbs, 1)
         self._text = QPlainTextEdit()
         self._text.setReadOnly(True)
         self._body.addWidget(self._text, 1)
@@ -1112,7 +1164,7 @@ class RawPreview(QWidget):
         """Show the bottom spacer only when no expanding viewport fills the page."""
         visual = getattr(self, '_tia_visual_panel', None)
         expanding = any(not widget.isHidden() for widget in (
-            self.loading, self.rack_diagram, self._diagram, self._awl, self._text,
+            self.loading, self.rack_diagram, self._diagram, self._awl, self._vbs, self._text,
         ))
         if visual is not None and not visual.isHidden():
             expanding = True
@@ -1158,8 +1210,9 @@ class RawPreview(QWidget):
         self._table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._text.setMinimumHeight(0)
         self._awl.setMinimumHeight(0)
+        self._vbs.setMinimumHeight(0)
         self._body_scroll.verticalScrollBar().setValue(0)
-        for panel in (self._tia_header, self._tia_switch, self._cards, self.rack_diagram,self._diagram_label, self._network_tools,self._diagram, self._table_tools, self._table,self._source_tools,self.source_pager, self._awl, self._text):
+        for panel in (self._tia_header, self._tia_switch, self._cards, self.rack_diagram,self._diagram_label, self._network_tools,self._diagram, self._table_tools, self._table,self._source_tools,self.source_pager, self._awl, self._vbs, self._text):
             panel.hide()
         self._diagram.scene().clear()
         self._diagram_data = None
@@ -1176,6 +1229,7 @@ class RawPreview(QWidget):
         if self._logic_view is not None:
             self._logic_view.clear()
         self._awl.clear()
+        self._vbs.clear()
         self._text.clear()
         self.source_pager.clear();self._source_editor=None
         self._title.set_full_text(tr(title))
@@ -1527,9 +1581,10 @@ class RawPreview(QWidget):
     def _source_page(self,text,line,first,last):
         editor=self._source_editor
         if editor is None:return
-        if editor is self._awl:editor.line_offset=line-1
+        is_code = editor in (self._awl, self._vbs)
+        if is_code:editor.line_offset=line-1
         editor.setPlainText(text)
-        if editor is self._awl:editor._place_gutter()
+        if is_code:editor._place_gutter()
         if first>=0:
             def cursor_offset(index):
                 # Qt stores UTF-16 positions and folds Windows line endings.
@@ -1540,7 +1595,7 @@ class RawPreview(QWidget):
             cursor.setPosition(cursor_offset(last), QTextCursor.MoveMode.KeepAnchor)
             editor.setTextCursor(cursor)
             editor.ensureCursorVisible()
-            if editor is self._awl:
+            if is_code:
                 editor.set_search_match(cursor)
 
     def _table_state(self):
@@ -1887,7 +1942,7 @@ class RawPreview(QWidget):
         if columns:
             self._show_table(columns, rows)
         elif text:
-            editor = self._awl if kind in {'AWL', 'STL'} else self._text
+            editor = self._awl if kind in {'AWL', 'STL'} else self._vbs if kind == 'VBS' else self._text
             self._show_source(editor, self._kind, kind, title, text, prepared.get('source_pages'))
             if editor is self._awl and prepared.get('awl_model'):
                 if self._logic_view is None:
@@ -2044,9 +2099,17 @@ class RawPreview(QWidget):
         logic = smart.get('logic') or {}
         networks = logic.get('networks') or []
         is_hmi_screen = bool(smart.get('hmi_screen'))
+        vbscript = smart.get('vbscript')
         fields = self._engineering_fields(smart.get('fields') or ())
         if networks:
             label = ' · '.join(filter(None, (logic.get('language'), f'Сетей: {len(networks)}')))
+        elif vbscript is not None:
+            script_lines = len((vbscript.get('code') or '').splitlines())
+            label = ' · '.join(filter(None, (
+                'VBScript',
+                vbscript.get('type') or '',
+                f'Строк: {script_lines}' if script_lines else '',
+            )))
         elif is_hmi_screen:
             field_map = dict(fields)
             screen_no = field_map.get('Номер блока')
@@ -2114,6 +2177,17 @@ class RawPreview(QWidget):
                     self._message.show()
                 return
         if mode=='engineering':
+            if vbscript is not None:
+                code = vbscript.get('code') or ''
+                extra_fields = [(k, v) for k, v in fields if k not in ('Имя', 'Тип')]
+                if extra_fields:
+                    self._show_tia_fields(extra_fields, False)
+                if code:
+                    self._show_source(self._vbs, None, 'VBScript', vbscript.get('name') or title, code, None)
+                else:
+                    self._message.setText(tr('Тело скрипта пустое. Исходный XML доступен отдельно.'))
+                    self._message.show()
+                return
             note=smart.get('message') or ''
             self._message.setText(note)
             self._message.setVisible(bool(note))

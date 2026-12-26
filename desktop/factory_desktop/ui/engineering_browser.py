@@ -10,7 +10,7 @@ from coordinator.files import atomic_json,read_json,within
 from factory_desktop.i18n import tr
 from .motion import MotionButton
 from .ui_kit import LoadingIndicator,KitIcon,BusyIcon
-from .pack_catalogue import PackCatalogue,SystemEditor,SystemRemoval,ProjectPackRemoval,VersionRemoval,_size
+from .pack_catalogue import PackCatalogue,SystemEditor,SystemRemoval,ProjectPackRemoval,ProjectPackMergeDialog,VersionRemoval,_size
 from .raw_browser import RawBrowser
 from .index_browser import IndexBrowser
 
@@ -113,7 +113,7 @@ class EngineeringBrowser(QWidget):
         tabs.addStretch();layout.insertWidget(0,self.library_nav);layout.insertWidget(1,self.storage_bar);layout.insertWidget(2,self.scan_banner)
         self.versions_page=self.project_pack;self.versions=self.project_pack.versions
         self.project_pack.open_requested.connect(self.open_version);self.project_pack.primary_requested.connect(self._primary_version);self.project_pack.compare_requested.connect(self.compare_versions);self.project_pack.tab_requested.connect(self._project_tab);self.project_pack.edit_system_requested.connect(self.edit_system)
-        self.project_pack.delete_project_requested.connect(self.delete_current_project);self.project_pack.delete_version_requested.connect(self.delete_version)
+        self.project_pack.merge_project_requested.connect(self.merge_current_project);self.project_pack.delete_project_requested.connect(self.delete_current_project);self.project_pack.delete_version_requested.connect(self.delete_version)
         self.stack.addWidget(self.versions_page)
         self.raw_browser=RawBrowser(self.workspace,tasks,self);self.stack.addWidget(self.raw_browser)
         from .document_browser import DocumentBrowser
@@ -137,7 +137,7 @@ class EngineeringBrowser(QWidget):
         self.catalogue.open_project.connect(self.open_project);self.catalogue.create_system.connect(self.create_system)
         self.catalogue.open_system.connect(self.open_system)
         self.catalogue.open_system_raw.connect(self.open_system_raw)
-        self.catalogue.edit_system.connect(self.edit_system);self.catalogue.delete_system.connect(self.delete_system);self.catalogue.delete_project.connect(self.delete_project)
+        self.catalogue.edit_system.connect(self.edit_system);self.catalogue.delete_system.connect(self.delete_system);self.catalogue.merge_project.connect(self.merge_project);self.catalogue.delete_project.connect(self.delete_project)
         self._config=self.workspace/'config/engineering_library.json'
         if self._config.is_file():
             try:self._root=read_json(self._config)['root']
@@ -414,7 +414,7 @@ class EngineeringBrowser(QWidget):
             self._catalog=catalog;self.apply_catalog(scan)
 
     def apply_catalog(self,scan,*,systems=None):
-        from factory_desktop.services.pack_sources import pack_display_name
+        from factory_desktop.services.pack_sources import pack_display_name, project_tia_profile_summary
         self._update_storage_bar()
         previous=self._packs.get(self._current)
         projects=[dict(p,display_name=pack_display_name(p)) for p in scan['projects']]
@@ -423,7 +423,9 @@ class EngineeringBrowser(QWidget):
         rows=[]
         for p in projects:
             date=p.get('latest_exported_at') or ''
-            rows.append(dict(p,environment={'TIA_PORTAL':'TIA Portal','STEP7_CLASSIC':'STEP 7 Classic','STARTER':'STARTER','WINCC_FLEXIBLE':'WinCC flexible 2008'}.get(p.get('environment'),p.get('environment','')),
+            env_label={'TIA_PORTAL':'TIA Portal','STEP7_CLASSIC':'STEP 7 Classic','STARTER':'STARTER','WINCC_FLEXIBLE':'WinCC flexible 2008'}.get(p.get('environment'),p.get('environment',''))
+            tia_code, tia_label = project_tia_profile_summary(p)
+            rows.append(dict(p,environment=env_label,tia_profile=tia_code,tia_profile_label=tia_label,
                 last_export=date[:10] or '—',integrity=INTEGRITY.get(p.get('integrity'),'Не проверена'),completeness=COMPLETENESS.get(p.get('completeness'),'Не определена')))
         systems=systems if systems is not None else self._catalog.list_systems() if self._catalog else []
         self.catalogue.set_catalog(rows,systems)
@@ -590,11 +592,20 @@ class EngineeringBrowser(QWidget):
             if candidate['receipt_sha256']==version['receipt_sha256']:self.versions.setCurrentItem(item);self.make_primary();return
 
     def _set_raw_selectors(self,pid,version):
+        from factory_desktop.services.pack_sources import version_tia_profile
         self.raw_project.blockSignals(True);self.raw_version.blockSignals(True);self.raw_project.clear();self.raw_version.clear()
         for key,pack in sorted(self._packs.items(),key=lambda pair:pair[1]['display_name'].casefold()):self.raw_project.addItem(pack['display_name'],key)
         self.raw_project.setCurrentIndex(self.raw_project.findData(pid))
-        versions=self._packs.get(pid,{}).get('versions',[])
-        for row in versions:self.raw_version.addItem(row['exported_at'].replace('T',' ')[:19]+(' · основная' if row.get('is_primary') else ''),row)
+        pack_rec=self._packs.get(pid,{})
+        versions=pack_rec.get('versions',[])
+        for row in versions:
+            parts=[row['exported_at'].replace('T',' ')[:19]]
+            prof=version_tia_profile(row,pack_rec.get('environment'))
+            if prof:
+                parts.append('Compact' if prof=='COMPACT' else 'Full')
+            if row.get('is_primary'):
+                parts.append('основная')
+            self.raw_version.addItem(' · '.join(parts),row)
         wanted=next((n for n,row in enumerate(versions) if row.get('version_id')==version.get('version_id') and row.get('receipt_sha256')==version.get('receipt_sha256')),-1)
         self.raw_version.setCurrentIndex(wanted);self.raw_project.blockSignals(False);self.raw_version.blockSignals(False)
         if self._shell_attached:
@@ -636,9 +647,14 @@ class EngineeringBrowser(QWidget):
     def compare_versions(self):
         selected=[item.data(0,Qt.ItemDataRole.UserRole) for item in self.versions.selectedItems()]
         if len(selected)!=2:self.notice.setText('Отметьте две версии видимыми флажками «Сравнить», затем нажмите «Сравнить две версии».');return
+        from factory_desktop.services.pack_compare import compare_members, refine_tia_xml_comparison
+        from factory_desktop.services.pack_sources import version_tia_profile
         from factory_desktop.services.pack_version import load_saved_version
         from .version_compare import VersionComparison
         selected.sort(key=lambda v:v['exported_at']);pack=self._packs[self._current]
+        before_prof = version_tia_profile(selected[0], pack.get('environment'))
+        after_prof = version_tia_profile(selected[1], pack.get('environment'))
+        after_complete = selected[1]['completeness'] == 'COMPLETE'
         self._version_request+=1;generation=self._version_request
         token=('compare',generation)
         self._begin_read(token,'Подготовка сравнения RAW',
@@ -646,11 +662,26 @@ class EngineeringBrowser(QWidget):
         self.notice.clear()
         def read():
             catalog=self._prepare([pack['project_pack_id']]);versions={v['receipt_sha256']:v for v in catalog.list_versions(pack['project_pack_id'])}
-            return [load_saved_version(self.workspace,pack,versions[v['receipt_sha256']],self._source_projects,library_root=catalog.root) for v in selected]
+            loaded=[load_saved_version(self.workspace,pack,versions[v['receipt_sha256']],self._source_projects,library_root=catalog.root) for v in selected]
+            rows = compare_members(
+                loaded[0]['raws'], loaded[1]['raws'],
+                after_complete=after_complete,
+                before_profile=before_prof, after_profile=after_prof,
+            )
+            if pack.get('environment') == 'TIA_PORTAL':
+                refine_tia_xml_comparison(rows, self.workspace)
+            return loaded, rows
         def ready(data):
             self._end_read(token)
             if generation!=self._version_request:return
-            try:self._comparison=VersionComparison(self.workspace,self.tasks,data[0]['raws'],data[1]['raws'],selected[1]['completeness']=='COMPLETE',self);self._comparison.open()
+            loaded, rows = data
+            try:
+                self._comparison=VersionComparison(
+                    self.workspace, self.tasks, loaded[0]['raws'], loaded[1]['raws'],
+                    after_complete, self,
+                    before_profile=before_prof, after_profile=after_prof, precomputed_rows=rows,
+                )
+                self._comparison.open()
             except ValueError as error:self.notice.setText(str(error))
         def failed(error):
             self._end_read(token)
@@ -910,6 +941,9 @@ class EngineeringBrowser(QWidget):
     def _human_error(error):
         text=str(error).strip().splitlines()[-1]
         if 'NAME_CONFLICT' in text:return 'Система с таким именем уже существует. Выберите другое имя.'
+        if 'CATALOG_MERGE_ENVIRONMENT_MISMATCH' in text:return 'Нельзя объединить Project Pack разных сред.'
+        if 'CATALOG_MERGE_BLOCKED_BY_ACTIVE_INDEX' in text:return 'Нельзя объединить исходный Project Pack, пока он входит в активный поисковый индекс. Выберите его как целевой или пересоберите индекс.'
+        if 'CATALOG_MERGE_SAME_PROJECT' in text:return 'Нельзя объединить Project Pack сам с собой.'
         return 'Не удалось сохранить изменения. '+text
 
     def delete_system(self,sid):
@@ -967,6 +1001,86 @@ class EngineeringBrowser(QWidget):
             sum(bool(v.get('receipt_sha256')) for v in choices),
             sum(bool(v.get('revision_id')) for v in choices),
         )
+
+    def merge_current_project(self):
+        if self._current:self.merge_project(self._current)
+
+    def merge_project(self,source_pid):
+        if not source_pid or source_pid not in self._packs or self._library_busy():return
+        from factory_desktop.services.pack_sources import _tia_container_keys,project_tia_profile_summary
+        from .tables import natural_key
+        source_pack=dict(self._packs[source_pid])
+        env=source_pack.get('environment')
+        candidates=[dict(p) for pid,p in self._packs.items() if pid!=source_pid and p.get('environment')==env]
+        if not candidates:
+            self.notice.setText('Нет других Project Pack той же среды для объединения.')
+            return
+        source_keys=_tia_container_keys(source_pack)
+        source_name_norm=str(source_pack.get('display_name') or '').strip().casefold()
+        recommended=set()
+        for cand in candidates:
+            _,label=project_tia_profile_summary(cand)
+            cand['tia_profile_label']=label
+            c_match=bool(source_keys and (_tia_container_keys(cand)&source_keys))
+            n_match=bool(source_name_norm and str(cand.get('display_name') or '').strip().casefold()==source_name_norm)
+            if c_match or n_match:
+                recommended.add(cand['project_pack_id'])
+        candidates.sort(key=lambda c:(
+            0 if (source_keys and (_tia_container_keys(c)&source_keys)) else 1,
+            0 if (source_name_norm and str(c.get('display_name') or '').strip().casefold()==source_name_norm) else 1,
+            natural_key(str(c.get('display_name') or '')),
+            c['project_pack_id'],
+        ))
+        dialog=ProjectPackMergeDialog(source_pack,candidates,self,recommended_ids=recommended)
+        dialog.confirmed.connect(lambda target_pid:self._run_project_merge(source_pid,target_pid))
+        dialog.open();self._merge_dialog=dialog
+
+    def _run_project_merge(self,source_pid,target_pid):
+        if self._library_busy():return
+        self._deletion_running=True;self._update_storage_bar()
+        source_pack=dict(self._packs.get(source_pid) or {})
+        source_name=source_pack.get('display_name') or ''
+        token=('merge-exec',source_pid,target_pid);self._begin_read(token,'Объединение Project Pack',source_name)
+        def execute():
+            with self._write_lock:
+                catalog=self._catalog
+                need=[]
+                for pid in (target_pid,source_pid):
+                    if catalog is None:
+                        need.append(pid)
+                    else:
+                        try:catalog.get_project(pid)
+                        except NotFound:need.append(pid)
+                if need:
+                    self._creation_authorized=True
+                    catalog=self._prepare_locked(need)
+                try:
+                    catalog.get_project(source_pid)
+                except NotFound:
+                    target=catalog.get_project(target_pid)
+                    return dict(target=target,source_display_name=source_name,
+                                target_display_name=target['display_name'],
+                                moved_count=len(source_pack.get('versions') or ()),duplicate_count=0)
+                return catalog.merge_projects(source_pid,target_pid)
+        def done(report):
+            from factory_desktop.services.pack_sources import pack_display_name
+            self._deletion_running=False;self._update_storage_bar();self._end_read(token)
+            self._index_choices=[c for c in self._index_choices if c.get('project_pack_id')!=source_pid]
+            self._sync_index_choices()
+            src_label=pack_display_name({'display_name':report.get('source_display_name','')})
+            dst_label=pack_display_name({'display_name':report.get('target_display_name','')})
+            moved=int(report.get('moved_count',0));dups=int(report.get('duplicate_count',0))
+            msg=f'Объединены Project Pack: «{src_label}» → «{dst_label}» (перенесено версий RAW: {moved}).'
+            if dups:msg+=f' Совпадающих версий пропущено: {dups}.'
+            msg+=' Файлы RAW на диске сохранены.'
+            self._pending_notice=msg
+            if self._current==source_pid:
+                self._current=target_pid
+            self._refresh_after_library_change()
+        def failed(error):
+            self._deletion_running=False;self._update_storage_bar();self._end_read(token)
+            self.notice.setText(self._human_error(error))
+        self.tasks.start(execute,done,failed)
 
     def delete_current_project(self):
         if self._current:self.delete_project(self._current)

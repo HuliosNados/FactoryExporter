@@ -14,6 +14,7 @@ TERMINAL = frozenset({'BLOCKED','SUCCEEDED','PARTIAL','FAILED','INTERRUPTED','CA
 ACTIVE = frozenset({'PREPARING','RUNNING','VERIFYING'})
 TIA_GENERATIONS = ('13', '14', '15', '15.1', '16', '17')
 TIA_PROJECT_PROFILES = ('TIA_PROJECT', 'TIA_V17_PROJECT')
+TIA_EXPORT_MODES = ('compact', 'full')
 TIA_PROJECT_SELECTION = {'object_id': 'TIA_ENTIRE_PROJECT', 'owner': 'PROJECT_SCOPE', 'software': 'TIA_PORTAL'}
 WINCC_FLEX_PROJECT_PROFILE = 'WINCC_FLEX_PROJECT'
 WINCC_FLEX_PROJECT_SELECTION = {'object_id':'WINCC_FLEX_ENTIRE_PROJECT', 'owner':'PROJECT_SCOPE', 'software':'WINCC_FLEXIBLE'}
@@ -64,7 +65,7 @@ def validate_request(document: dict) -> JobRequest:
     if d['execution_kind'] not in ('SIMULATED','NATIVE','OFFLINE'):raise ValueError('EXECUTION_KIND')
     if d['profile'] not in ('DIAGNOSTIC_CORE','INVENTORY',*TIA_PROJECT_PROFILES,STARTER_PROJECT_PROFILE,WINCC_FLEX_PROJECT_PROFILE):raise ValueError('PROFILE_UNSUPPORTED')
     source=d['source'];identity=d['identity']
-    if not isinstance(source,dict) or set(source)-{'descriptor_id','path','expected_sha256','container_manifest_sha256','format','exact_version','display_name','com_log_path','classic_mode'}:raise ValueError('SOURCE_FIELDS')
+    if not isinstance(source,dict) or set(source)-{'descriptor_id','path','expected_sha256','container_manifest_sha256','format','exact_version','display_name','com_log_path','classic_mode','tia_mode'}:raise ValueError('SOURCE_FIELDS')
     for k in ['descriptor_id','path']:text(source.get(k))
     if modern and d['execution_kind']=='NATIVE' and not (Path(source['path']).is_absolute() or PureWindowsPath(source['path']).is_absolute()):raise ValueError('NATIVE_SOURCE_ABSOLUTE_REQUIRED')
     sha(source.get('expected_sha256'))
@@ -99,6 +100,10 @@ def validate_request(document: dict) -> JobRequest:
                 or PureWindowsPath(source['path']).suffix.lower() != tia_project_suffix(generation)
                 or not source.get('container_manifest_sha256')):
             raise ValueError('TIA_V17_PROJECT_REQUEST_REQUIRED' if legacy_v17 else 'TIA_PROJECT_REQUEST_REQUIRED')
+        if 'tia_mode' in source and source['tia_mode'] not in TIA_EXPORT_MODES:
+            raise ValueError('TIA_EXPORT_MODE')
+    elif 'tia_mode' in source:
+        raise ValueError('TIA_EXPORT_MODE')
     if (d['profile'] == WINCC_FLEX_PROJECT_PROFILE or source.get('format') == 'WINCC_FLEXIBLE'
             or any(isinstance(t, dict) and t.get('software') == 'WINCC_FLEXIBLE' for t in tasks)):
         if (d['profile'] != WINCC_FLEX_PROJECT_PROFILE or tasks != [WINCC_FLEX_PROJECT_SELECTION]

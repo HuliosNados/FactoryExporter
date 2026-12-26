@@ -298,6 +298,19 @@ class Catalog:
             row=db.execute('SELECT p.* FROM projects p JOIN legacy_aliases a USING(project_pack_id) WHERE a.alias=?',(alias,)).fetchone()
             return self._project(db,row) if row is not None else None
 
+    def add_legacy_alias(self,project_id,alias,provenance='LEGACY_LOOKUP_ONLY'):
+        """Bind an additional lookup alias to an existing Project Pack (fail-closed on conflict)."""
+        _uuid(project_id);_text(alias,'LEGACY_ALIAS',8192);_text(provenance,'PROVENANCE',128)
+        with self._connection(True) as db:
+            self._required(db,'projects','project_pack_id',project_id)
+            prior=db.execute('SELECT project_pack_id FROM legacy_aliases WHERE alias=?',(alias,)).fetchone()
+            if prior is not None:
+                if prior[0]!=project_id:raise IdentityConflict('CATALOG_LEGACY_ALIAS_CONFLICT')
+                return False
+            db.execute('INSERT INTO legacy_aliases VALUES (?,?,?)',(alias,project_id,provenance))
+            self._audit(db,'ADD_LEGACY_ALIAS',project_id,dict(alias=alias,provenance=provenance))
+            return True
+
     def add_version(self,project_id,receipt_sha256,locator,exported_at,size_bytes,integrity,completeness,
                     make_primary=True,version_id=None,metadata=None):
         _uuid(project_id)
@@ -474,6 +487,80 @@ class Catalog:
                 version_ids=[v['version_id'] for v in versions],
                 receipt_sha256s=[v['receipt_sha256'] for v in versions],reason=reason))
             return dict(project,versions=versions)
+
+    def merge_projects(self,source_project_id,target_project_id):
+        """Merge all RAW versions, aliases, systems, and PDF links from source into target.
+
+        Physical RAW bytes on disk are never copied, moved, or deleted. Fails closed
+        when environments differ or when the source Project Pack is referenced by the
+        currently active Search Index snapshot.
+        """
+        source_id=_uuid(source_project_id);target_id=_uuid(target_project_id)
+        if source_id==target_id:raise IdentityConflict('CATALOG_MERGE_SAME_PROJECT')
+        from .pack_index import get_active_index
+        active=get_active_index(self)
+        if active:
+            active_pids=set()
+            for field in ('selections','requested_selections','retained_source_selections','raw_source_coverage','document_sources'):
+                for item in active.get(field) or ():
+                    if item.get('project_pack_id'):active_pids.add(item['project_pack_id'])
+            for item in (active.get('navigation') or {}).get('projects') or ():
+                if item.get('project_pack_id'):active_pids.add(item['project_pack_id'])
+            if source_id in active_pids:
+                raise CatalogError('CATALOG_MERGE_BLOCKED_BY_ACTIVE_INDEX')
+        with self._connection(True) as db:
+            source=self._project(db,self._required(db,'projects','project_pack_id',source_id))
+            target=self._project(db,self._required(db,'projects','project_pack_id',target_id))
+            if source['environment']!=target['environment']:
+                raise IdentityConflict('CATALOG_MERGE_ENVIRONMENT_MISMATCH')
+            source_versions=[self._version(db,r) for r in db.execute('SELECT * FROM versions WHERE project_pack_id=? ORDER BY exported_at,version_id',(source_id,)).fetchall()]
+            target_shas={r[0] for r in db.execute('SELECT receipt_sha256 FROM versions WHERE project_pack_id=?',(target_id,)).fetchall()}
+            moved_versions=[];skipped_duplicates=[]
+            for v in source_versions:
+                if v['receipt_sha256'] in target_shas:
+                    db.execute('DELETE FROM versions WHERE version_id=?',(v['version_id'],))
+                    skipped_duplicates.append(v['version_id'])
+                else:
+                    db.execute('UPDATE versions SET project_pack_id=? WHERE version_id=?',(target_id,v['version_id']))
+                    target_shas.add(v['receipt_sha256'])
+                    moved_versions.append(v['version_id'])
+            if not target.get('primary_version_id') and moved_versions:
+                chosen=source.get('primary_version_id') if source.get('primary_version_id') in moved_versions else moved_versions[-1]
+                db.execute('UPDATE projects SET primary_version_id=? WHERE project_pack_id=?',(chosen,target_id))
+            moved_aliases=[r[0] for r in db.execute('SELECT alias FROM legacy_aliases WHERE project_pack_id=?',(source_id,)).fetchall()]
+            db.execute('UPDATE legacy_aliases SET project_pack_id=? WHERE project_pack_id=?',(target_id,source_id))
+            db.execute('INSERT OR IGNORE INTO system_members(system_id,project_pack_id) SELECT system_id,? FROM system_members WHERE project_pack_id=?',(target_id,source_id))
+            db.execute('DELETE FROM system_members WHERE project_pack_id=?',(source_id,))
+            if self._has_table(db,'doc_links'):
+                db.execute('INSERT OR IGNORE INTO doc_links(project_pack_id,document_id,primary_revision_id) SELECT ?,document_id,primary_revision_id FROM doc_links WHERE project_pack_id=?',(target_id,source_id))
+                db.execute('DELETE FROM doc_links WHERE project_pack_id=?',(source_id,))
+            if self._has_table(db,'doc_primary_documents'):
+                db.execute('INSERT OR IGNORE INTO doc_primary_documents(project_pack_id,category,subcategory,document_id,updated_at) SELECT ?,category,subcategory,document_id,updated_at FROM doc_primary_documents WHERE project_pack_id=?',(target_id,source_id))
+                db.execute('DELETE FROM doc_primary_documents WHERE project_pack_id=?',(source_id,))
+            if self._has_table(db,'catalog_arrivals'):
+                if moved_versions:
+                    placeholders=','.join('?' for _ in moved_versions)
+                    db.execute(f"INSERT OR IGNORE INTO catalog_arrivals(project_pack_id,entity_id,kind,imported_at,seen_at) SELECT ?,entity_id,kind,imported_at,seen_at FROM catalog_arrivals WHERE project_pack_id=? AND kind='VERSION' AND entity_id IN ({placeholders})",(target_id,source_id,*moved_versions))
+                db.execute('DELETE FROM catalog_arrivals WHERE project_pack_id=?',(source_id,))
+            now=_now()
+            db.execute('UPDATE projects SET updated_at=? WHERE project_pack_id=?',(now,target_id))
+            db.execute('DELETE FROM projects WHERE project_pack_id=?',(source_id,))
+            self._audit(db,'MERGE_PROJECT',target_id,dict(
+                source_project_pack_id=source_id,
+                source_display_name=source['display_name'],
+                target_display_name=target['display_name'],
+                moved_version_ids=moved_versions,
+                skipped_duplicate_version_ids=skipped_duplicates,
+                moved_aliases=moved_aliases,
+            ))
+            merged=self._project(db,self._required(db,'projects','project_pack_id',target_id))
+            return dict(
+                target=merged,
+                source_display_name=source['display_name'],
+                target_display_name=target['display_name'],
+                moved_count=len(moved_versions),
+                duplicate_count=len(skipped_duplicates),
+            )
 
     def set_primary_version(self,project_id,version_id):
         _uuid(project_id);_uuid(version_id)

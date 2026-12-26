@@ -51,6 +51,8 @@ def _environment_key(value):
     key = ' '.join(str(value or '').casefold().replace('_', ' ').split())
     if key.startswith('wincc '):
         return 'wincc'
+    if key.startswith('tia portal') or key.startswith('tia '):
+        return 'tia portal'
     return {'tia': 'tia portal', 'step7 classic': 'step 7 classic', 'simatic manager': 'step 7 classic', 'siemens starter': 'starter'}.get(key, key)
 
 
@@ -307,7 +309,7 @@ class ProjectTable(QTableView):
         if self.model() is None:
             return
         compact = self.viewport().width() < 520
-        self.setColumnWidth(ProjectModel.ENVIRONMENT, 87 if compact else 110)
+        self.setColumnWidth(ProjectModel.ENVIRONMENT, 112 if compact else 156)
         self.setColumnWidth(ProjectModel.STATUS, 154 if compact else 164)
         self.setColumnWidth(ProjectModel.SIZE, 62 if compact else 82)
 
@@ -322,6 +324,12 @@ class ProjectLink(QFrame):
         text=transparent();labels=QVBoxLayout(text);labels.setContentsMargins(0,0,0,0);labels.setSpacing(3)
         self.title=QLabel(_name(row));self.title.setTextFormat(Qt.TextFormat.PlainText);self.title.setObjectName('kitProjectTitle');self.title.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);self.title.setToolTip(_plain_tooltip(_name(row)));labels.addWidget(self.title)
         env={'TIA_PORTAL':'TIA Portal','STEP7_CLASSIC':'STEP 7 Classic','WINCC_FLEXIBLE':'WinCC flexible','STARTER':'STARTER'}.get(row.get('environment'),row.get('environment','—'))
+        tia_label = row.get('tia_profile_label') or ''
+        if not tia_label and row.get('environment') == 'TIA_PORTAL':
+            from factory_desktop.services.pack_sources import project_tia_profile_summary
+            _, tia_label = project_tia_profile_summary(row)
+        if tia_label and tia_label.casefold() not in str(env).casefold():
+            env = f'{env} · {tia_label}'
         count=row.get('version_count',0);meta=QHBoxLayout();meta.setSpacing(10);sub=QLabel(f'{env} · RAW: {count}');sub.setTextFormat(Qt.TextFormat.PlainText);sub.setObjectName('kitProjectMeta');meta.addWidget(sub)
         full=completeness(row);issues=_marker_issues(row);status=StatusLabel(full,'ready' if full=='Полная' else 'partial' if full=='Частичная' else 'neutral');meta.addWidget(status)
         if issues:meta.addWidget(StatusLabel('Ошибка целостности','error'))
@@ -346,6 +354,7 @@ class PackCatalogue(QWidget):
     create_system = Signal()
     edit_system = Signal(str)
     delete_system = Signal(str)
+    merge_project = Signal(str)
     delete_project = Signal(str)
 
     def __init__(self, parent=None):
@@ -644,7 +653,11 @@ class PackCatalogue(QWidget):
         project_matches = self.projects.keys()
         matching = project_matches
         if query:
-            project_matches = {pid for pid, row in self.projects.items() if query in _name(row).casefold()}
+            project_matches = {
+                pid for pid, row in self.projects.items()
+                if query in _name(row).casefold()
+                or (row.get('tia_profile_label') and query in str(row.get('tia_profile_label')).casefold())
+            }
             name_matches = {sid for sid, row in self._systems_by_id.items() if query in _name(row).casefold()}
             matching = project_matches.union(
                 pid for sid in name_matches for pid in self._systems_by_id[sid]['member_project_pack_ids']
@@ -717,6 +730,7 @@ class PackCatalogue(QWidget):
         menu = QMenu(self)
         system_id = self._system_id
         menu.addAction('Открыть Project Pack', lambda: self.activate_project(pid, system_id))
+        menu.addAction('Объединить с другим Project Pack…', lambda: self.merge_project.emit(pid))
         menu.addSeparator()
         menu.addAction('Удалить Project Pack…', lambda: self.delete_project.emit(pid))
         return menu

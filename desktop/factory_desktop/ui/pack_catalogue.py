@@ -218,4 +218,101 @@ class VersionRemoval(LibraryDialog):
         self.accept()
 
 
+class ProjectPackMergeDialog(LibraryDialog):
+    """Picker dialog for merging one Project Pack into another of the same environment.
+
+    Emits ``confirmed(str)`` with the chosen target ``project_pack_id``.
+    """
+    confirmed=Signal(str)
+    def __init__(self,source_pack,candidates,parent=None,*,recommended_ids=()):
+        super().__init__(parent)
+        self._recommended=set(recommended_ids or ())
+        self.setWindowTitle('Объединить Project Pack')
+        self.resize(690,540)
+        layout=QVBoxLayout(self);layout.setContentsMargins(22,20,22,20);layout.setSpacing(14)
+
+        top=QHBoxLayout()
+        heading=QLabel(self.windowTitle());heading.setObjectName('dialogTitle');top.addWidget(heading,1)
+        self.close_button=MotionButton('×');self.close_button.setObjectName('smallGhost');self.close_button.setFixedWidth(30);self.close_button.clicked.connect(self.reject);top.addWidget(self.close_button)
+        layout.addLayout(top)
+
+        src_name=_name(source_pack)
+        src_count=len(source_pack.get('versions') or ()) or int(source_pack.get('version_count') or 0)
+        src_size=_size(source_pack.get('size_bytes'))
+        self.description=QLabel(f'Исходный Project Pack: «{src_name}» (версий RAW: {src_count}, размер: {src_size}).')
+        self.description.setTextFormat(Qt.TextFormat.PlainText);self.description.setWordWrap(True)
+        layout.addWidget(self.description)
+
+        self.notice=QLabel('Все версии RAW, псевдонимы, членство в System Pack и связи PDF будут перенесены в выбранный целевой Project Pack, а исходная запись будет удалена. Файлы RAW на диске не копируются, не перемещаются и не удаляются.')
+        self.notice.setObjectName('libraryNotice');self.notice.setTextFormat(Qt.TextFormat.PlainText);self.notice.setWordWrap(True)
+        layout.addWidget(self.notice)
+
+        self.search=QLineEdit();self.search.setPlaceholderText('Поиск целевого Project Pack');self.search.setClearButtonEnabled(True)
+        layout.addWidget(self.search)
+
+        layout.addWidget(QLabel('Выберите целевой Project Pack:'))
+        self.target_list=QListWidget();self.target_list.setObjectName('systemPicker')
+        layout.addWidget(self.target_list,1)
+
+        from factory_desktop.i18n import tr
+        for cand in candidates:
+            pid=str(cand['project_pack_id'])
+            cname=_name(cand)
+            vcount=len(cand.get('versions') or ()) or int(cand.get('version_count') or 0)
+            csize=_size(cand.get('size_bytes'))
+            prof=str(cand.get('tia_profile_label') or '').strip()
+            parts=[cname]
+            if prof:parts.append(prof)
+            parts.append(tr(f'{vcount} вер.'))
+            parts.append(csize)
+            if pid in self._recommended:
+                parts.append(tr('совпадает проект'))
+            item=QListWidgetItem(' · '.join(parts))
+            item.setData(ROLE,pid)
+            item.setToolTip(cname)
+            self.target_list.addItem(item)
+
+        if self.target_list.count()>0 and (self.target_list.count()==1 or self.target_list.item(0).data(ROLE) in self._recommended):
+            self.target_list.setCurrentRow(0)
+
+        self.search.textChanged.connect(self._filter)
+        self.target_list.currentItemChanged.connect(lambda *_:self._sync_confirm())
+        self.target_list.itemActivated.connect(lambda *_:self._confirm())
+
+        self.error_label=QLabel();self.error_label.setObjectName('notice');self.error_label.setWordWrap(True);self.error_label.hide()
+        layout.addWidget(self.error_label)
+
+        buttons=QHBoxLayout();buttons.addStretch()
+        self.cancel_button=MotionButton('Отмена');self.cancel_button.clicked.connect(self.reject);buttons.addWidget(self.cancel_button)
+        self.confirm_button=MotionButton('Объединить');self.confirm_button.setObjectName('primaryButton')
+        self.confirm_button.clicked.connect(self._confirm);buttons.addWidget(self.confirm_button)
+        layout.addLayout(buttons)
+        self._sync_confirm()
+
+    def _selected_target_id(self):
+        item=self.target_list.currentItem()
+        if item is None or item.isHidden():return None
+        return item.data(ROLE)
+
+    def _sync_confirm(self):
+        self.confirm_button.setEnabled(self._selected_target_id() is not None)
+
+    def _filter(self,text):
+        needle=text.strip().casefold()
+        for n in range(self.target_list.count()):
+            item=self.target_list.item(n)
+            item.setHidden(bool(needle) and needle not in item.text().casefold())
+        self._sync_confirm()
+
+    def show_error(self,text):
+        self.error_label.setText(str(text));self.error_label.show();self._sync_confirm()
+
+    def _confirm(self):
+        target_id=self._selected_target_id()
+        if not target_id:return
+        self.confirm_button.setEnabled(False)
+        self.confirmed.emit(target_id)
+        self.accept()
+
+
 SystemPackDialog=SystemEditor

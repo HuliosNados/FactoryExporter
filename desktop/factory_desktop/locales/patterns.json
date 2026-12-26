@@ -2782,5 +2782,47 @@
     "de": "PS{0}",
     "zh": "PS{0}",
     "es": "EB{0}"
+  },
+  {
+    "regex": "^Сравнение профилей TIA Portal: ([^ ]+) → ([^.]+)\\. Исключено профилем Compact: (\\d+) \\(дубли тегов из TagTable, графика, циклы — не считаются удалением\\)\\.$",
+    "en": "TIA Portal profile comparison: {0} → {1}. Excluded by Compact profile: {2} (duplicate tags from TagTable, graphics, cycles — not treated as deletions).",
+    "de": "TIA-Portal-Profilvergleich: {0} → {1}. Durch Compact-Profil ausgeschlossen: {2} (Tag-Duplikate aus TagTable, Grafiken, Zyklen — gelten nicht als Löschung).",
+    "zh": "TIA Portal 配置对比：{0} → {1}。已被 Compact 配置排除：{2}（来自 TagTable 的重复变量、图形、周期——不视为删除）。",
+    "es": "Comparación de perfiles de TIA Portal: {0} → {1}. Excluidos por el perfil Compact: {2} (etiquetas duplicadas de TagTable, gráficos, ciclos — no se consideran eliminaciones)."
+  },
+  {
+    "regex": "^Сравнение профилей TIA Portal: ([^ ]+) → ([^.]+)\\. Отсутствие объекта в частичной выгрузке не доказывает его удаления\\.$",
+    "en": "TIA Portal profile comparison: {0} → {1}. Absence of an object in a partial export does not prove deletion.",
+    "de": "TIA-Portal-Profilvergleich: {0} → {1}. Das Fehlen eines Objekts in einem Teilexport beweist keine Löschung.",
+    "zh": "TIA Portal 配置对比：{0} → {1}。部分导出中缺少对象并不证明其已被删除。",
+    "es": "Comparación de perfiles de TIA Portal: {0} → {1}. La ausencia de un objeto en una exportación parcial no demuestra su eliminación."
+  },
+  {
+    "regex": "^Запуск отменён по правилу при нехватке ОЗУ \\((\\d+) МБ из ([0-9.]+) ГБ\\)\\. Поведение можно изменить в «Настройки и среда»\\.$",
+    "en": "Start cancelled by low-RAM policy ({0} MB of {1} GB). You can change this behavior in Settings & Environment.",
+    "de": "Start durch RAM-Regel abgebrochen ({0} MB von {1} GB). Das Verhalten kann unter „Einstellungen & Umgebung“ geändert werden.",
+    "zh": "已按内存不足规则取消启动（{0} MB / {1} GB）。可在“设置与环境”中更改此行为。",
+    "es": "Inicio cancelado por la regla de poca RAM ({0} MB de {1} GB). Puede cambiar este comportamiento en «Configuración y entorno»."
+  },
+  {
+    "regex": "^Исходный Project Pack: «(.+)» \\(версий RAW: (\\d+), размер: (.+)\\)\\.$",
+    "en": "Source Project Pack: \"{0}\" (RAW versions: {1}, size: {2}).",
+    "de": "Quell-Project Pack: „{0}“ (RAW-Versionen: {1}, Größe: {2}).",
+    "zh": "源 Project Pack：「{0}」（RAW 版本：{1}，大小：{2}）。",
+    "es": "Project Pack de origen: «{0}» (versiones RAW: {1}, tamaño: {2})."
+  },
+  {
+    "regex": "^Объединены Project Pack: «(.+)» → «(.+)» \\(перенесено версий RAW: (\\d+)\\)\\. Совпадающих версий пропущено: (\\d+)\\. Файлы RAW на диске сохранены\\.$",
+    "en": "Merged Project Packs: \"{0}\" → \"{1}\" (RAW versions moved: {2}). Duplicate versions skipped: {3}. RAW files on disk were kept.",
+    "de": "Project Packs zusammengeführt: „{0}“ → „{1}“ (verschobene RAW-Versionen: {2}). Doppelte Versionen übersprungen: {3}. RAW-Dateien auf dem Datenträger wurden beibehalten.",
+    "zh": "已合并 Project Pack：「{0}」→「{1}」（已迁移 RAW 版本：{2}）。已跳过重复版本：{3}。磁盘上的 RAW 文件已保留。",
+    "es": "Project Packs combinados: «{0}» → «{1}» (versiones RAW movidas: {2}). Versiones duplicadas omitidas: {3}. Los archivos RAW en disco se conservaron."
+  },
+  {
+    "regex": "^Объединены Project Pack: «(.+)» → «(.+)» \\(перенесено версий RAW: (\\d+)\\)\\. Файлы RAW на диске сохранены\\.$",
+    "en": "Merged Project Packs: \"{0}\" → \"{1}\" (RAW versions moved: {2}). RAW files on disk were kept.",
+    "de": "Project Packs zusammengeführt: „{0}“ → „{1}“ (verschobene RAW-Versionen: {2}). RAW-Dateien auf dem Datenträger wurden beibehalten.",
+    "zh": "已合并 Project Pack：「{0}」→「{1}」（已迁移 RAW 版本：{2}）。磁盘上的 RAW 文件已保留。",
+    "es": "Project Packs combinados: «{0}» → «{1}» (versiones RAW movidas: {2}). Los archivos RAW en disco se conservaron."
   }
 ]

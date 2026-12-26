@@ -10,7 +10,7 @@
 
 **[🇬🇧 English (README.md)](README.md)** | **🇷🇺 Русский**
 
-[![Версия](https://img.shields.io/badge/версия-v0.6.0-007f73?style=flat-square)](docs/STATUS.md)
+[![Версия](https://img.shields.io/badge/версия-v0.6.1-007f73?style=flat-square)](docs/STATUS.md)
 [![Языки](https://img.shields.io/badge/языки%20UI-RU%20%7C%20EN%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#языки-интерфейса)
 [![Платформа](https://img.shields.io/badge/платформа-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#быстрый-старт)
 [![Лицензия: MIT](https://img.shields.io/badge/лицензия-MIT-007f73?style=flat-square)](LICENSE)
@@ -80,7 +80,7 @@
 | Среда | Исходник | Что нужно на ПК выгрузки | Что нужно на ПК просмотра | Что доступно офлайн |
 |---|---|---|---|---|
 | **STEP 7 Classic** | `.s7p` | SIMATIC Manager (COM) | **Ничего** (только Windows) | Исходники AWL, векторные схемы **LAD/FBD**, символы, стойки/модули HW Config, сети NetPro / PROFIBUS / PROFINET |
-| **TIA Portal** | `.ap13`–`.ap18` | Совместимый TIA Portal + Openness | **Ничего** (только Windows) | Блоки и сети ПЛК, интерфейсы DB/UDT, теги ПЛК и HMI, аппаратура AutomationML, схемы экранов HMI |
+| **TIA Portal** | `.ap13`–`.ap18` | Совместимый TIA Portal + Openness | **Ничего** (только Windows) | Быстрый профиль **Compact** (~5,6× быстрее, −64 % объёма) и **Full**, блоки ПЛК, DB/UDT, теги ПЛК и HMI, AutomationML, схемы экранов HMI, **VBScript** с подсветкой, списки текстов, diff `Full ↔ Compact` |
 | **Siemens STARTER** | `.s7p` (интегрированный или отдельный) | STARTER (32-бит COM) + PowerShell x86 | **Ничего** (только Windows) | 1-экранный паспорт привода SINAMICS (G120/S120), топология MLFB, BICO, схемы DCC, семантический diff параметров |
 | **WinCC flexible 2008** | `.hmi` (+ `*_log.ldf`) или `HmiEs` в `.s7p` | Локальный SQL Server *(SQL 2014 для MDF v611+v782)* — **WinCC flex не запускается** | **Ничего** (только Windows) | Визуальные схемы экранов, теги (PLC и внутренние), аварии, текстовые списки, декодированный VBScript, diff по GUID |
 
@@ -107,7 +107,7 @@
 ## Быстрый старт
 
 ### Вариант 1: Готовая сборка Portable ZIP (без установки Python)
-1. Скачайте `FactoryExporter-v0.6.0-win64-portable.zip` со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Скачайте `FactoryExporter-v0.6.1-win64-portable.zip` со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Распакуйте в любую папку с правами записи (например, `D:\Tools\FactoryExporter`).
 3. Запустите `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 

@@ -26,6 +26,7 @@ class ProjectPackView(QWidget):
     compare_requested=Signal()
     tab_requested=Signal(int)
     edit_system_requested=Signal(str)
+    merge_project_requested=Signal()
     delete_project_requested=Signal()
     delete_version_requested=Signal(dict)
     def __init__(self,parent=None):
@@ -35,6 +36,7 @@ class ProjectPackView(QWidget):
         summary=QHBoxLayout();summary.setSpacing(12);summary.addWidget(PackSymbol())
         labels=QVBoxLayout();labels.setSpacing(6);self.title=QLabel();self.title.setTextFormat(Qt.TextFormat.PlainText);self.title.setObjectName('projectPackTitle');labels.addWidget(self.title);self.meta=QLabel();self.meta.setObjectName('projectPackMeta');labels.addWidget(self.meta);summary.addLayout(labels,1)
         self.fullness=QLabel();self.fullness.setObjectName('projectPackMeta');summary.addWidget(self.fullness)
+        self.merge_button=MotionButton('Объединить…');self.merge_button.setObjectName('smallGhost');self.merge_button.setToolTip('Объединить с другим Project Pack той же среды');self.merge_button.clicked.connect(self.merge_project_requested.emit);summary.addWidget(self.merge_button)
         self.delete_button=MotionButton('Удалить');self.delete_button.setObjectName('dangerButton');self.delete_button.setToolTip('Удалить Project Pack из библиотеки');self.delete_button.clicked.connect(self.delete_project_requested.emit);summary.addWidget(self.delete_button);h.addLayout(summary)
         divider=QFrame();divider.setObjectName('projectDivider');divider.setFixedHeight(1);h.addWidget(divider)
         self.tabs=Segments(('Версии RAW','Объекты','Документация','System Pack'));self.tabs.setObjectName('projectTabs')
@@ -49,18 +51,33 @@ class ProjectPackView(QWidget):
         self.versions=QTreeWidget(self);self.versions.setHeaderLabels(['Дата','Основная','Полнота','Размер','Проверка']);self.versions.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection);self.versions.hide();self.versions.itemSelectionChanged.connect(self._sync_selection)
 
     def set_pack(self,pack):
+        from factory_desktop.services.pack_sources import project_tia_profile_summary, version_tia_profile
         self.title.setText(pack['display_name']);environment={'TIA_PORTAL':'TIA Portal','STEP7_CLASSIC':'STEP 7 Classic','STARTER':'STARTER','WINCC_FLEXIBLE':'WinCC flexible 2008'}.get(pack.get('environment'),pack.get('environment','—'))
+        _, tia_summary = project_tia_profile_summary(pack)
+        env_display = f'{environment} · {tia_summary}' if tia_summary else environment
         ver_count = len(pack.get('versions', []))
-        self.meta.setText(f"{environment} · {_size(pack.get('size_bytes'))} · {tr(f'{ver_count} RAW-версии')}")
+        self.meta.setText(f"{env_display} · {_size(pack.get('size_bytes'))} · {tr(f'{ver_count} RAW-версии')}")
         self.fullness.setText(tr({'COMPLETE':'Полная','PARTIAL':'Частичная','UNKNOWN':'Неизвестна'}.get(pack.get('completeness'),'Неизвестна')))
         previous={item.data(0,ROLE).get('receipt_sha256') for item in self.versions.selectedItems()};current=self.versions.currentItem();current_pin=current.data(0,ROLE).get('receipt_sha256') if current else None;self._clear_rows();self.versions.clear();self.section.setText(tr('История RAW'));self.compare.show();self.selection_hint.show()
         for version in sorted(pack.get('versions',[]),key=lambda row:row['exported_at'],reverse=True):
             item=QTreeWidgetItem([version['exported_at'].replace('T',' ')[:19],tr('Да') if version.get('is_primary') else '',version.get('completeness','UNKNOWN'),_size(version.get('size_bytes')),version.get('integrity','UNKNOWN')]);item.setData(0,ROLE,version);self.versions.addTopLevelItem(item)
             row=VersionRow();row.setObjectName('versionRow');bar=QHBoxLayout(row);bar.setContentsMargins(13,13,13,13);bar.setSpacing(12)
-            row.setToolTip(tr('Полнота')+': '+tr({'COMPLETE':'Полная','PARTIAL':'Частичная','UNKNOWN':'Не определена'}.get(version.get('completeness'),'Не определена'))+'\n'+tr({'VERIFIED':'Квитанция проверена','FAILED':'Ошибка проверки','MISSING':'Квитанция недоступна'}.get(version.get('integrity'),'Не проверена'))+'\n'+tr('Размер')+': '+_size(version.get('size_bytes')))
+            tia_prof = version_tia_profile(version, pack.get('environment'))
+            prof_label = ('Compact' if tia_prof == 'COMPACT' else 'Full') if tia_prof else ''
+            tooltip_lines = [
+                tr('Полнота') + ': ' + tr({'COMPLETE':'Полная','PARTIAL':'Частичная','UNKNOWN':'Не определена'}.get(version.get('completeness'),'Не определена')),
+                tr({'VERIFIED':'Квитанция проверена','FAILED':'Ошибка проверки','MISSING':'Квитанция недоступна'}.get(version.get('integrity'),'Не проверена')),
+                tr('Размер') + ': ' + _size(version.get('size_bytes')),
+            ]
+            if prof_label:
+                tooltip_lines.insert(0, tr('Профиль TIA') + ': ' + prof_label)
+            row.setToolTip('\n'.join(tooltip_lines))
             title=QVBoxLayout();title.setSpacing(4);date=QLabel(format_exported(version['exported_at']));date.setObjectName('childTitle');title.addWidget(date);meta=QHBoxLayout();meta.setSpacing(9);sub=StatusLabel('Основная версия','primary') if version.get('is_primary') else QLabel(tr('Сохранённая версия'));
             if not version.get('is_primary'):sub.setObjectName('childDescription')
-            meta.addWidget(sub);env=QLabel(environment);env.setObjectName('childDescription');meta.addWidget(env);meta.addStretch();title.addLayout(meta);bar.addLayout(title,1)
+            meta.addWidget(sub)
+            if prof_label:
+                meta.addWidget(StatusLabel(prof_label, 'running' if tia_prof == 'COMPACT' else 'neutral'))
+            env=QLabel(environment);env.setObjectName('childDescription');meta.addWidget(env);meta.addStretch();title.addLayout(meta);bar.addLayout(title,1)
             marker=version.get('raw_marker') or {}
             if marker.get('state') in ('FAILED','MISSING'):
                 warning=QLabel(tr('RAW: нарушена проверка маркера'));warning.setObjectName('rawIntegrityWarning');warning.setWordWrap(True);warning.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);warning.setToolTip(tr(marker['reason']));title.addWidget(warning);row.setToolTip(row.toolTip()+'\n'+tr(marker['reason']))

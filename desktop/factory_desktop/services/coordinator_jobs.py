@@ -38,7 +38,7 @@ def submit_demo_batch(workspace,*,destination=None):
         return submit_batch(make_batch(requests,'Проверка двух индикаторов · ИМИТАЦИЯ'),workspace)
 
 
-def submit_projects(projects,workspace,*,destination=None,classic_mode=None):
+def submit_projects(projects,workspace,*,destination=None,classic_mode=None,tia_mode=None):
     from coordinator.batches import BatchSubmissionLock, make_batch, require_no_active_batch, require_no_running_native_job, submit_batch
     if not projects:raise ValueError('SELECT_PROJECTS_FIRST')
     if any('ready' in p for p in projects):
@@ -51,12 +51,14 @@ def submit_projects(projects,workspace,*,destination=None,classic_mode=None):
     with BatchSubmissionLock(workspace):
         require_no_running_native_job(workspace)
         require_no_active_batch(workspace, allow_waiting_demo=True)
-        if classic_mode is None:
-            requests=[bound_project_request(project,workspace,destination=destination) for project in projects]
-        else:
-            requests=[bound_project_request(project,workspace,destination=destination,
-                      classic_mode=classic_mode if project.get('metadata',{}).get('classic_route')=='LEGACY_ORIGINAL' else None)
-                      for project in projects]
+        requests=[]
+        for project in projects:
+            kwargs={'destination':destination}
+            if classic_mode is not None:
+                kwargs['classic_mode']=classic_mode if project.get('metadata',{}).get('classic_route')=='LEGACY_ORIGINAL' else None
+            if tia_mode is not None and (project.get('metadata',{}).get('engineering_format') or project.get('format'))=='TIA_PORTAL':
+                kwargs['tia_mode']=tia_mode
+            requests.append(bound_project_request(project,workspace,**kwargs))
         return submit_batch(make_batch(requests,'Выгрузка '+str(len(requests))+' проектов'),workspace)
 
 
@@ -291,8 +293,10 @@ def adopt_rebuilt_index(workspace,job_id):
     return configure_consumer(workspace,root,result['catalog_sha256'])
 
 
-def bound_project_request(project,workspace,*,destination=None,classic_mode=None):
+def bound_project_request(project,workspace,*,destination=None,classic_mode=None,tia_mode=None):
     kind=project.get('metadata',{}).get('engineering_format') or project.get('format')
+    if tia_mode is not None and kind!='TIA_PORTAL':
+        raise ValueError('TIA_EXPORT_MODE')
     if kind=='WINCC_FLEXIBLE':
         from coordinator.winccflex_export import winccflex_request
         return winccflex_request(project,workspace,destination)
@@ -308,7 +312,7 @@ def bound_project_request(project,workspace,*,destination=None,classic_mode=None
         raise ValueError('Выберите исходный проект из списка SIMATIC Manager (CLASSIC_COM_SELECTION_REQUIRED)')
     if kind=='TIA_PORTAL' and Path(str(project.get('path'))).suffix.lower() == tia_project_suffix(str(project.get('version'))):
         from coordinator.tia_v17 import project_request_v17
-        return project_request_v17(project,workspace,destination)
+        return project_request_v17(project,workspace,destination,tia_mode=tia_mode)
     from coordinator.settings import load_settings
     from coordinator.files import digest
     settings=load_settings(workspace)

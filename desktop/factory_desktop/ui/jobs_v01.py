@@ -732,23 +732,55 @@ class JobsMixin:
             self.queue_submission_status.setText(text);self.queue_submission_status.show();self.log(error);self.refresh_progress()
         self.tasks.start(work,done,failed)
 
+    def _apply_low_memory_policy(self, policy: str) -> None:
+        """Persist low-RAM policy and sync the Settings selector when present."""
+        from coordinator.settings import set_low_memory_policy
+        try:
+            set_low_memory_policy(self.workspace, policy)
+        except (OSError, ValueError) as exc:
+            self.log(f'Не удалось сохранить правило low_memory_policy: {exc}')
+            return
+        sync = getattr(self, '_sync_low_memory_policy_ui', None)
+        if callable(sync):
+            sync(policy)
+
     def _ask_low_memory_dialog(self, title: str, text: str, continue_label: str, cancel_label: str) -> bool | None:
-        """Show a low-RAM warning dialog; returns True=continue, False=cancel, None=headless no-op."""
+        """Show a low-RAM warning dialog with a 'remember' checkbox; returns True/False/None."""
+        self._last_low_memory_remember = False
         if os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
             return None
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(title)
-        box.setText(text)
-        continue_btn = box.addButton(continue_label, QMessageBox.ButtonRole.AcceptRole)
-        cancel_btn = box.addButton(cancel_label, QMessageBox.ButtonRole.RejectRole)
+        box.setWindowTitle(tr(title))
+        box.setText(tr(text))
+        remember = QCheckBox(tr('Запомнить и больше не спрашивать'))
+        box.setCheckBox(remember)
+        continue_btn = box.addButton(tr(continue_label), QMessageBox.ButtonRole.AcceptRole)
+        cancel_btn = box.addButton(tr(cancel_label), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(cancel_btn)
         box.exec()
-        return box.clickedButton() is continue_btn
+        clicked = box.clickedButton()
+        if clicked not in (continue_btn, cancel_btn):
+            return False
+        self._last_low_memory_remember = remember.isChecked()
+        return clicked is continue_btn
 
     def _confirm_low_memory_for_start(self, *, has_classic: bool = False) -> bool:
         """Warn when free RAM is below 1 GiB (or 1.5 GiB for Classic on >10 GiB hosts) before starting export."""
         from coordinator.settings import load_settings, set_allow_low_memory
+        try:
+            ws_settings = load_settings(self.workspace)
+            policy = ws_settings.low_memory_policy
+        except (OSError, ValueError):
+            ws_settings = None
+            policy = 'ask'
+        if policy == 'continue':
+            try:
+                set_allow_low_memory(self.workspace, True)
+            except (OSError, ValueError):
+                pass
+            self._low_memory_warned_live = True
+            return True
         mem = _read_system_ram()
         if mem is None:
             return True
@@ -757,13 +789,21 @@ class JobsMixin:
         threshold = LOW_MEMORY_WARN_BYTES if (small_ram or not has_classic) else CLASSIC_LOW_MEMORY_BYTES
         if avail >= threshold:
             try:
-                if load_settings(self.workspace).allow_low_memory:
+                if ws_settings is not None and ws_settings.allow_low_memory:
                     set_allow_low_memory(self.workspace, False)
             except (OSError, ValueError):
                 pass
             return True
         avail_mb = avail // (1024 ** 2)
         total_gb = total / (1024 ** 3)
+        if policy == 'pause':
+            if hasattr(self, 'queue_submission_status'):
+                self.queue_submission_status.setText(
+                    f'Запуск отменён по правилу при нехватке ОЗУ ({avail_mb} МБ из {total_gb:.1f} ГБ). '
+                    'Поведение можно изменить в «Настройки и среда».'
+                )
+                self.queue_submission_status.show()
+            return False
         if avail < LOW_MEMORY_WARN_BYTES:
             title = 'Недостаточно оперативной памяти'
             text = (
@@ -785,6 +825,8 @@ class JobsMixin:
         )
         if choice is None:
             return True
+        if getattr(self, '_last_low_memory_remember', False):
+            self._apply_low_memory_policy('continue' if choice else 'pause')
         if choice:
             try:
                 set_allow_low_memory(self.workspace, True)
@@ -808,8 +850,27 @@ class JobsMixin:
         if mem is None or mem[0] >= LOW_MEMORY_WARN_BYTES:
             return
         self._low_memory_warned_live = True
+        from coordinator.settings import load_settings, set_allow_low_memory
+        try:
+            policy = load_settings(self.workspace).low_memory_policy
+        except (OSError, ValueError):
+            policy = 'ask'
         avail_mb = mem[0] // (1024 ** 2)
         total_gb = mem[1] / (1024 ** 3)
+        if policy == 'continue':
+            try:
+                set_allow_low_memory(self.workspace, True)
+            except (OSError, ValueError):
+                pass
+            self.log(f'ОЗУ ниже 1 ГБ ({avail_mb} МБ из {total_gb:.1f} ГБ): продолжение без предупреждения по настройке.')
+            return
+        if policy == 'pause':
+            self.log(f'ОЗУ ниже 1 ГБ ({avail_mb} МБ из {total_gb:.1f} ГБ): очередь приостановлена по настройке.')
+            if self._progress_snapshot and self._progress_snapshot.get('managed'):
+                self.pause_operator_queue()
+            else:
+                self.stop_live_export()
+            return
         cont = self._ask_low_memory_dialog(
             'Низкий уровень оперативной памяти',
             f'Во время выгрузки объём свободной оперативной памяти снизился ниже 1 ГБ ({avail_mb} МБ из {total_gb:.1f} ГБ).\n\n'
@@ -820,8 +881,9 @@ class JobsMixin:
         )
         if cont is None:
             return
+        if getattr(self, '_last_low_memory_remember', False):
+            self._apply_low_memory_policy('continue' if cont else 'pause')
         if cont:
-            from coordinator.settings import set_allow_low_memory
             try:
                 set_allow_low_memory(self.workspace, True)
             except (OSError, ValueError):

@@ -45,6 +45,8 @@ def _kind(raw):
         if 'screen' in low or '.window' in low:return 'hmi_screen'
         if 'tagtable' in low:return 'hmi_tag_table'
         if '.tag' in low:return 'hmi_tag'
+        if 'script' in low:return 'hmi_script'
+        if 'textlist' in low:return 'hmi_text_list'
         if 'connection' in low:return 'network'
         return 'hmi_other'
     if 'hmi' in str(raw.get('owner') or '').casefold() and meta.get('tia_inventory_status') == 'VERIFIED':
@@ -180,7 +182,7 @@ def project_tree(raws):
             ancestor=_ancestor(raw,'plcblockgroup')
             if ancestor and ancestor.get('name'):
                 top=_named_group(top,ancestor['name'],'tia:blockgroup:'+str(ancestor.get('object_id')))
-        elif kind in ('hmi_screen','hmi_tag','hmi_tag_table','hmi_other'):
+        elif kind in ('hmi_screen','hmi_tag','hmi_tag_table','hmi_script','hmi_text_list','hmi_other'):
             if kind=='hmi_tag' and _ancestor(raw,'hmi.tag.tagtable'):
                 archive.append(raw)
                 continue
@@ -196,7 +198,14 @@ def project_tree(raws):
                 # their verified XMLs addressable inside the RAW archive.
                 archive.append(raw)
                 continue
-            group={'hmi_screen':'Экраны','hmi_tag':'Таблицы тегов HMI','hmi_tag_table':'Таблицы тегов HMI','hmi_other':'Прочие HMI-объекты'}[kind]
+            group={
+                'hmi_screen':'Экраны',
+                'hmi_tag':'Таблицы тегов HMI',
+                'hmi_tag_table':'Таблицы тегов HMI',
+                'hmi_script':'Скрипты (VBScript)',
+                'hmi_text_list':'Списки текстов',
+                'hmi_other':'Прочие HMI-объекты',
+            }[kind]
             top=_named_group(top,group,'tia:'+group)
             if kind=='hmi_tag_table':
                 top=_named_group(top,raw['name'],'tia:hmi:table:'+str(raw.get('object_id') or raw['id']))
@@ -407,7 +416,10 @@ def parse_document(xml_text, native_type=''):
             if not columns:columns=['Имя','Тип данных','Раздел'];rows=declarations
     # Reuse the same engineering parsers as AI Knowledge Pack. The XML
     # inventory remains available for object navigation and source verification.
-    from coordinator.ai_pack import parse_db_block, parse_hmi_screen, parse_hmi_tag, parse_logic_block, parse_plc_tag
+    from coordinator.ai_pack import (
+        parse_db_block, parse_hmi_screen, parse_hmi_tag, parse_hmi_textlist,
+        parse_hmi_vbscript, parse_logic_block, parse_plc_tag,
+    )
     header_type = _local(header.tag)
     if header_type in ('SW.Blocks.OB', 'SW.Blocks.FB', 'SW.Blocks.FC'):
         logic = parse_logic_block(xml_text)
@@ -445,7 +457,29 @@ def parse_document(xml_text, native_type=''):
             rows = [[row[idx] for idx in keep] for row in raw_rows]
             fields = [(k, v) for k, v in fields if k != 'Элементов экрана в XML']
             fields.append(('Активных элементов', str(len(rows))))
-    if not fields and not columns and not children:
+    elif header_type in ('Hmi.RuntimeScripting.VBScript', 'Hmi.Script.VBScript') or 'vbscript' in header_type.casefold():
+        parsed_script = parse_hmi_vbscript(xml_text) or {}
+        code = parsed_script.get('code') if parsed_script.get('code') is not None else attrs.get('Code', '')
+        pre_code = attrs.get('PreCode', '')
+        if pre_code and pre_code.strip():
+            code = f"{pre_code.strip()}\n\n{code}" if code else pre_code.strip()
+        script_type = attrs.get('Type', '')
+        visual_extras['vbscript'] = {
+            'name': parsed_script.get('name') or attrs.get('Name', ''),
+            'type': script_type,
+            'code': code,
+        }
+        if script_type:
+            fields.append(('Тип', script_type))
+    elif header_type == 'Hmi.TextGraphicList.TextList':
+        textlist = parse_hmi_textlist(xml_text)
+        if textlist:
+            if textlist.get('range'):
+                fields.append(('Диапазон', textlist['range']))
+            if textlist.get('entries'):
+                columns = ['Значение / диапазон', 'Текст']
+                rows = [[rng, txt] for rng, txt in textlist['entries'][:MAX_EMBEDDED_CHILDREN]]
+    if not fields and not columns and not children and not visual_extras:
         return {'fields':[], 'children':[], 'message':'Структурированные свойства отсутствуют. Исходный XML доступен.'}
     result={'fields':fields,'columns':columns,'rows':rows,'children':children,'message':''}
     result.update(visual_extras)

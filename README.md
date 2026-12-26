@@ -10,7 +10,7 @@ Export **STEP 7 Classic**, **TIA Portal**, **Siemens STARTER (SINAMICS)**, and *
 
 **🇬🇧 English** | **[🇷🇺 Русский (README_RU.md)](README_RU.md)**
 
-[![Version](https://img.shields.io/badge/version-v0.6.0-007f73?style=flat-square)](docs/STATUS.md)
+[![Version](https://img.shields.io/badge/version-v0.6.1-007f73?style=flat-square)](docs/STATUS.md)
 [![Languages](https://img.shields.io/badge/UI%20languages-EN%20%7C%20RU%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#interface-languages)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-007f73?style=flat-square)](LICENSE)
@@ -80,7 +80,7 @@ Translations live in plain UTF-8 JSON catalogs under [`desktop/factory_desktop/l
 | Environment | Export Source | Needed on Export PC | Needed on Viewing PC | What You Get Offline |
 |---|---|---|---|---|
 | **STEP 7 Classic** | `.s7p` | SIMATIC Manager (COM) | **Nothing** (Windows only) | AWL/STL sources, vector **LAD/FBD** viewer, symbol tables, HW racks & modules, NetPro/PROFIBUS/PROFINET networks |
-| **TIA Portal** | `.ap13`–`.ap18` | Compatible TIA Portal + Openness | **Nothing** (Windows only) | PLC blocks & networks, DB/UDT interfaces, PLC/HMI tags, AutomationML hardware, visual HMI screen layouts |
+| **TIA Portal** | `.ap13`–`.ap18` | Compatible TIA Portal + Openness | **Nothing** (Windows only) | Fast **Compact** (~5.6× faster, −64% size) & **Full** profiles, PLC blocks & networks, DB/UDT, PLC/HMI tags, AutomationML HW, HMI screens, syntax-highlighted **VBScript**, text lists, `Full ↔ Compact` diff |
 | **Siemens STARTER** | `.s7p` (integrated or standalone) | STARTER (32-bit COM) + PowerShell x86 | **Nothing** (Windows only) | 1-screen SINAMICS G120/S120 Drive Passports, MLFB topology, BICO links, DCC charts, semantic parameter diff |
 | **WinCC flexible 2008** | `.hmi` (+ `*_log.ldf`) or `HmiEs` in `.s7p` | Local SQL Server *(SQL 2014 for MDF v611+v782)* — **no WinCC flex UI needed** | **Nothing** (Windows only) | Visual HMI screens & controls, PLC/internal tags, alarms, text lists, decoded VBScript, GUID-based diff |
 
@@ -107,7 +107,7 @@ Translations live in plain UTF-8 JSON catalogs under [`desktop/factory_desktop/l
 ## Quick Start
 
 ### Option 1: Portable Windows Build (No Python Required)
-1. Download `FactoryExporter-v0.6.0-win64-portable.zip` from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Download `FactoryExporter-v0.6.1-win64-portable.zip` from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Extract to any writable folder (e.g. `D:\Tools\FactoryExporter`).
 3. Run `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 

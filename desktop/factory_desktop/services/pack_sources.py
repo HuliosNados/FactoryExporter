@@ -60,6 +60,77 @@ def _winccflex_version_completeness(state, result, audit):
     return 'COMPLETE' if 'COMPLETE' in coverage and result.get('outcome')=='SUCCEEDED' else 'UNKNOWN'
 
 
+def tia_export_profile(request_or_source, result=None):
+    """Return 'COMPACT' or 'FULL' for TIA Portal exports, or None for other environments."""
+    source = request_or_source.get('source', request_or_source) if isinstance(request_or_source, dict) else {}
+    if source.get('format') != 'TIA_PORTAL':
+        return None
+    classified = (result or {}).get('classified') or {}
+    profile = str(classified.get('export_profile') or '').strip().upper()
+    if profile in ('COMPACT', 'FULL'):
+        return profile
+    if str(source.get('tia_mode') or '').strip().lower() == 'compact':
+        return 'COMPACT'
+    return 'FULL'
+
+
+def version_tia_profile(version, environment=None):
+    """Resolve 'COMPACT' / 'FULL' for a saved or scanned TIA version (defaults legacy TIA to 'FULL')."""
+    meta = (version or {}).get('metadata') or {}
+    legacy = meta.get('legacy_source') or {}
+    env = environment or legacy.get('format')
+    if env != 'TIA_PORTAL':
+        return None
+    raw = str((version or {}).get('tia_export_profile') or meta.get('tia_export_profile') or '').strip().upper()
+    if raw in ('COMPACT', 'FULL'):
+        return raw
+    if str(legacy.get('tia_mode') or '').strip().lower() == 'compact':
+        return 'COMPACT'
+    return 'FULL'
+
+
+def project_tia_profile_summary(project):
+    """Return ``(code, label)`` where code is 'COMPACT' | 'FULL' | 'MIXED' | None."""
+    if (project or {}).get('environment') != 'TIA_PORTAL':
+        return None, ''
+    profiles = {version_tia_profile(v, 'TIA_PORTAL') for v in ((project or {}).get('versions') or ())}
+    profiles.discard(None)
+    if not profiles or profiles == {'FULL'}:
+        return 'FULL', 'Full'
+    if profiles == {'COMPACT'}:
+        return 'COMPACT', 'Compact'
+    return 'MIXED', 'Full / Compact'
+
+
+def _tia_container_keys(project):
+    """Extract proven ``(exact_version, filename_lower, container_manifest_sha256)`` keys for TIA."""
+    if (project or {}).get('environment') != 'TIA_PORTAL':
+        return set()
+    keys = set()
+    for version in (project.get('versions') or ()):
+        src = ((version.get('metadata') or {}).get('legacy_source') or {})
+        csha = str(src.get('container_manifest_sha256') or '').strip().lower()
+        ver = str(src.get('exact_version') or '').strip()
+        fname = Path(str(src.get('path') or '')).name.casefold()
+        if len(csha) == 64 and all(c in '0123456789abcdef' for c in csha) and ver and fname:
+            keys.add((ver, fname, csha))
+    return keys
+
+
+def _find_unique_tia_container_match(saved_projects, incoming_project):
+    """Match an incoming TIA export to an existing Project Pack only when the container SHA is unique."""
+    incoming_keys = _tia_container_keys(incoming_project)
+    if not incoming_keys:
+        return None
+    matches = {}
+    for saved in saved_projects:
+        if saved.get('environment') != 'TIA_PORTAL':
+            continue
+        if _tia_container_keys(saved) & incoming_keys:
+            matches[saved['project_pack_id']] = saved
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
 def _scan_saved_rows(workspace,destination,rows,*,marker_library=None,on_progress=None):
     """Process one queue once, accepting one or multiple proven delivery targets.
 
@@ -116,10 +187,14 @@ def _scan_saved_rows(workspace,destination,rows,*,marker_library=None,on_progres
                         marker_status={'state':'MATCH','reason':'Маркер Classic соответствует квитанции; остальные RAW-файлы не проверены.'}
                     except FileNotFoundError as error:marker_status={'state':'MISSING','reason':str(error)}
                     except (OSError,ValueError,KeyError,TypeError) as error:marker_status={'state':'FAILED','reason':str(error)}
+                version_meta = {'verification_scope':'receipt_only','legacy_source':source}
+                tia_prof = tia_export_profile(request, payload)
+                if tia_prof is not None:
+                    version_meta['tia_export_profile'] = tia_prof
                 groups[alias].append(dict(job_id=job,receipt_sha256=ref['sha256'],exported_at=stamp,size_bytes=size,
                     integrity='VERIFIED',completeness=completeness,
                     locator={'kind':'workspace_legacy','receipt_path':ref['path'],'job_id':job,'origin_workspace':str(workspace)},
-                    metadata={'verification_scope':'receipt_only','legacy_source':source},source=source,raw_marker=marker_status))
+                    metadata=version_meta,source=source,raw_marker=marker_status))
             except (OSError,ValueError,KeyError,TypeError) as error:result['warnings'].append({'job_id':job,'message':str(error)})
         finally:
             done+=1
@@ -189,14 +264,21 @@ def register_saved_packs(catalog,scan,*,link_scan=None,link_systems=True):
     Defer linking with ``link_systems=False`` while discovery is still running.
     """
     suppressed=catalog.deleted_receipt_hashes()
+    saved_snapshot=catalog.list_projects_with_versions()
     for project in scan['projects']:
         if 'legacy_alias' not in project:continue
         filtered=_filter_incoming_project(project,suppressed)
         if filtered is None:continue
         existing=catalog.find_project_by_legacy_alias(filtered['legacy_alias'])
+        if existing is None and filtered.get('environment')=='TIA_PORTAL':
+            matched=_find_unique_tia_container_match(saved_snapshot,filtered)
+            if matched is not None:
+                existing=matched
+                catalog.add_legacy_alias(existing['project_pack_id'],filtered['legacy_alias'],provenance='TIA_CONTAINER_MATCH')
         if existing is None:
             existing=catalog.register_project(filtered['display_name'],filtered['environment'],filtered['source_identity'],
                 project_pack_id=filtered['project_pack_id'],legacy_alias=filtered['legacy_alias'])
+            saved_snapshot.append(dict(existing,versions=[]))
         pid=existing['project_pack_id'];has_primary=bool(existing.get('primary_version_id'))
         known={v['receipt_sha256'] for v in catalog.list_versions(pid)}
         for version in filtered['versions']:
@@ -239,8 +321,12 @@ def _project_s7p_source_path(project):
 
 
 def pack_display_name(project):
-    """Format a STEP 7 Classic or STARTER Project Pack name with machine/station prefix."""
+    """Format a Project Pack display name, stripping generic local placeholders."""
     base = str(project.get('display_name') or '').strip()
+    for prefix in ('Локальный проект · ', 'Самостоятельный проект · '):
+        if base.startswith(prefix) and len(base) > len(prefix):
+            base = base[len(prefix):].strip()
+            break
     if project.get('environment') not in ('STEP7_CLASSIC', 'STARTER','WINCC_FLEXIBLE'):
         return base
     _, raw_path = _project_s7p_source_path(project)
@@ -380,6 +466,8 @@ def merge_saved_catalog(catalog,scan):
         filtered=_filter_incoming_project(incoming,suppressed)
         if filtered is None:continue
         old=aliases.get(filtered['legacy_alias'])
+        if old is None and filtered.get('environment')=='TIA_PORTAL':
+            old=_find_unique_tia_container_match(saved,filtered)
         if old is None:rows[filtered['project_pack_id']]=filtered;continue
         pid=old['project_pack_id'];row=rows[pid];versions={v['receipt_sha256']:v for v in row['versions']}
         for version in filtered['versions']:

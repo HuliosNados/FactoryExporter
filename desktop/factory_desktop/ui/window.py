@@ -86,6 +86,11 @@ SETTINGS_SECTIONS = (
 )
 
 THEME_LABELS = {'dark': 'Тёмная', 'light': 'Светлая', 'hybrid': 'Контрастная'}
+LOW_MEMORY_POLICY_LABELS = {
+    'ask': 'Спрашивать каждый раз',
+    'continue': 'Всегда продолжать без предупреждения',
+    'pause': 'Всегда приостанавливать / отменять',
+}
 
 
 class SidebarNavigation(QWidget):
@@ -573,6 +578,12 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                     key = self.theme_combo.itemData(idx)
                     if key in THEME_LABELS:
                         self.theme_combo.setItemText(idx, tr(THEME_LABELS[key]))
+        if hasattr(self, 'low_memory_policy_combo'):
+            with QSignalBlocker(self.low_memory_policy_combo):
+                for idx in range(self.low_memory_policy_combo.count()):
+                    key = self.low_memory_policy_combo.itemData(idx)
+                    if key in LOW_MEMORY_POLICY_LABELS:
+                        self.low_memory_policy_combo.setItemText(idx, tr(LOW_MEMORY_POLICY_LABELS[key]))
         if hasattr(self, 'sidebar_theme_button') and hasattr(self, '_theme_actions'):
             selection = self._theme_actions.get(getattr(self, 'theme', 'dark'))
             if selection is not None:
@@ -847,6 +858,11 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.classic_mode.addItem('Довыгрузка', 'incremental')
         self.classic_mode.addItem('Полная выгрузка', 'full')
         actions.addWidget(self.classic_mode)
+        self.tia_mode = combo()
+        self.tia_mode.setAccessibleName('Режим выгрузки TIA Portal')
+        self.tia_mode.addItem('TIA: Инженерная', 'compact')
+        self.tia_mode.addItem('TIA: Полная', 'full')
+        actions.addWidget(self.tia_mode)
         # Keep the integrated scope selector permanently visible (only enabled/disabled)
         # as 3 compact toggle chips so selected components are always readable without clipping.
         self.starter_scope = ScopeSelector(actions_frame)
@@ -1019,6 +1035,16 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.classic_mode.setEnabled(classic_selected)
         self.classic_mode.setToolTip(tr('Режим выгрузки отмеченных проектов Simatic Manager.')
                                     if classic_selected else tr('Отметьте проект Simatic Manager, чтобы выбрать режим выгрузки.'))
+        tia_selected = any(
+            (project.get('metadata', {}).get('engineering_format') or project.get('format')) == 'TIA_PORTAL'
+            or str(project.get('environment') or '').startswith('TIA')
+            for project in selected
+        )
+        self.tia_mode.setEnabled(tia_selected)
+        self.tia_mode.setToolTip(
+            tr('Профиль выгрузки TIA Portal: «Инженерная» пропускает дубли тегов (есть в TagTable), графику и циклы; «Полная» выгружает все объекты архивно.')
+            if tia_selected else tr('Отметьте проект TIA Portal, чтобы выбрать профиль выгрузки.')
+        )
         candidates = selected or ([row] if row else [])
         flex = any((p.get('metadata') or {}).get('has_wincc_flex') and p.get('format') != 'WINCC_FLEXIBLE'
                    for p in candidates)
@@ -1327,6 +1353,37 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.archive_mode.setChecked(self.browser_config.get('mode') == 'archive')
         self.archive_mode.toggled.connect(lambda enabled: self._save_browser_config(mode='archive' if enabled else 'local'))
         export_controls.addWidget(self.archive_mode)
+        ram_row = QGridLayout()
+        ram_row.setContentsMargins(0, 4, 0, 0)
+        ram_row.setHorizontalSpacing(12)
+        ram_row.setColumnMinimumWidth(0, 210)
+        ram_row.setColumnStretch(2, 1)
+        ram_row.addWidget(QLabel(tr('При нехватке ОЗУ (< 1 ГБ)')), 0, 0)
+        self.low_memory_policy_combo = combo()
+        for policy_key, policy_label in LOW_MEMORY_POLICY_LABELS.items():
+            self.low_memory_policy_combo.addItem(tr(policy_label), policy_key)
+        self.low_memory_policy_combo.setAccessibleName(tr('При нехватке ОЗУ (< 1 ГБ)'))
+        self.low_memory_policy_combo.setFixedWidth(300)
+        from coordinator.settings import load_settings as _load_ws_settings
+        try:
+            initial_policy = _load_ws_settings(self.workspace).low_memory_policy
+        except (OSError, ValueError):
+            initial_policy = 'ask'
+        self._sync_low_memory_policy_ui(initial_policy)
+        def choose_low_memory_policy(_):
+            target = self.low_memory_policy_combo.currentData()
+            if target:
+                self._apply_low_memory_policy(target)
+        self.low_memory_policy_combo.currentIndexChanged.connect(choose_low_memory_policy)
+        ram_row.addWidget(self.low_memory_policy_combo, 0, 1)
+        export_controls.addLayout(ram_row)
+        ram_hint = QLabel(
+            'Определяет действие перед запуском и во время выгрузки при свободной ОЗУ ниже 1 ГБ. '
+            'Флажок «Запомнить и больше не спрашивать» в окне предупреждения меняет это правило.'
+        )
+        ram_hint.setObjectName('muted')
+        ram_hint.setWordWrap(True)
+        export_controls.addWidget(ram_hint)
         form.addWidget(export_card)
 
         workspace_card, workspace_controls = self._settings_card('Рабочая папка')
@@ -1346,6 +1403,16 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         workspace_controls.addLayout(workspace)
         form.addWidget(workspace_card)
         form.addStretch()
+
+    def _sync_low_memory_policy_ui(self, policy: str) -> None:
+        """Reflect the persisted low-RAM policy in the Settings combobox without re-saving."""
+        combo_box = getattr(self, 'low_memory_policy_combo', None)
+        if combo_box is None:
+            return
+        idx = combo_box.findData(policy)
+        if idx >= 0:
+            with QSignalBlocker(combo_box):
+                combo_box.setCurrentIndex(idx)
 
     def _build_source_settings(self, form):
         """Reuse project source policies and the shared output-directory field."""
@@ -2628,10 +2695,14 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             and 'plc' in p.get('metadata', {}).get('starter_scope', 'plc_only')
             for p in projects
         ) else None
+        tia_mode = self.tia_mode.currentData() if any(
+            (p.get('metadata', {}).get('engineering_format') or p.get('format')) == 'TIA_PORTAL'
+            for p in projects
+        ) else None
         def work():
             """Validate and enqueue the captured projects in the worker thread."""
             return add_projects(self.workspace,projects,destination=destination if local else None,
-                classic_mode=mode,sources=self.browser_config.get('sources',[]))
+                classic_mode=mode,tia_mode=tia_mode,sources=self.browser_config.get('sources',[]))
         self.request_preparing('Проектов: '+str(len(projects))+'. Проверка исходников и параметров выгрузки.')
         self.tasks.start(work,self.request_ready,self.request_failed)
     def preview_missing_blocks(self):

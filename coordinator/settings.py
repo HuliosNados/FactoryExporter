@@ -7,6 +7,7 @@ WINCCFLEX_EXPORT_MIN_BYTES = 256 * 1024**2
 WINCCFLEX_EXPORT_MAX_BYTES = 1536 * 1024**2
 STARTER_EXPORT_MIN_BYTES = 512 * 1024**2
 STARTER_EXPORT_MAX_BYTES = 1536 * 1024**2
+LOW_MEMORY_POLICIES = ('ask', 'continue', 'pause')
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Settings:
     resource_limits: dict = field(default_factory=dict)
     allow_low_memory: bool = False
     winccflex_sql_instance: str = ''
+    low_memory_policy: str = 'ask'
 
 
 def load_settings(path: Path) -> Settings:
@@ -34,7 +36,7 @@ def load_settings(path: Path) -> Settings:
     root=no_links(Path(path).resolve())
     config=within(root,'config/settings.json')
     doc=read_json(config) if config.exists() else {'schema':'factory-settings-v1'}
-    if doc.get('schema')!='factory-settings-v1' or set(doc)-{'schema','native_enabled','classic_enabled','environment_profile','campaign_profile','backup_destination','scratch_directory','resource_limits','legacy_imports','allow_low_memory','winccflex_sql_instance'}:
+    if doc.get('schema')!='factory-settings-v1' or set(doc)-{'schema','native_enabled','classic_enabled','environment_profile','campaign_profile','backup_destination','scratch_directory','resource_limits','legacy_imports','allow_low_memory','low_memory_policy','winccflex_sql_instance'}:
         raise ValueError('SETTINGS_SCHEMA')
     enabled=doc.get('native_enabled',False)
     if type(enabled) is not bool:raise ValueError('NATIVE_SETTING_BOOL_REQUIRED')
@@ -42,6 +44,11 @@ def load_settings(path: Path) -> Settings:
     if type(classic_enabled) is not bool:raise ValueError('CLASSIC_SETTING_BOOL_REQUIRED')
     allow_low_memory=doc.get('allow_low_memory',False)
     if type(allow_low_memory) is not bool:raise ValueError('LOW_MEMORY_SETTING_BOOL_REQUIRED')
+    low_memory_policy=doc.get('low_memory_policy','ask')
+    if not isinstance(low_memory_policy,str) or low_memory_policy not in LOW_MEMORY_POLICIES:
+        raise ValueError('LOW_MEMORY_POLICY_INVALID')
+    if low_memory_policy == 'continue':
+        allow_low_memory = True
     def profile(k):return within(root,doc[k]) if doc.get(k) else None
     backup=Path(doc['backup_destination']).absolute() if doc.get('backup_destination') else None
     scratch=Path(doc['scratch_directory']).resolve() if doc.get('scratch_directory') else None
@@ -64,7 +71,7 @@ def load_settings(path: Path) -> Settings:
     instance = doc.get('winccflex_sql_instance', '')
     if not isinstance(instance, str) or (instance and not re.fullmatch(r'(?:\.\\)?[a-zA-Z_][\w$]{0,15}', instance)):
         raise ValueError('WINCCFLEX_LOCAL_INSTANCE_REQUIRED')
-    return Settings(root,within(root,'state/jobs'),enabled,profile('environment_profile'),profile('campaign_profile'),backup,classic_enabled,scratch,dict(limits),allow_low_memory,instance.split("\\")[-1].upper())
+    return Settings(root,within(root,'state/jobs'),enabled,profile('environment_profile'),profile('campaign_profile'),backup,classic_enabled,scratch,dict(limits),allow_low_memory,instance.split("\\")[-1].upper(),low_memory_policy)
 
 
 def set_allow_low_memory(path: Path, enabled: bool) -> Settings:
@@ -73,5 +80,21 @@ def set_allow_low_memory(path: Path, enabled: bool) -> Settings:
     config = within(root, 'config/settings.json')
     doc = read_json(config) if config.exists() else {'schema': 'factory-settings-v1'}
     doc['allow_low_memory'] = bool(enabled)
+    atomic_json(config, doc)
+    return load_settings(root)
+
+
+def set_low_memory_policy(path: Path, policy: str) -> Settings:
+    """Persist operator low-RAM policy: ``'ask'``, ``'continue'``, or ``'pause'``."""
+    if not isinstance(policy, str) or policy not in LOW_MEMORY_POLICIES:
+        raise ValueError('LOW_MEMORY_POLICY_INVALID')
+    root = no_links(Path(path).resolve())
+    config = within(root, 'config/settings.json')
+    doc = read_json(config) if config.exists() else {'schema': 'factory-settings-v1'}
+    doc['low_memory_policy'] = policy
+    if policy == 'continue':
+        doc['allow_low_memory'] = True
+    elif policy == 'pause':
+        doc['allow_low_memory'] = False
     atomic_json(config, doc)
     return load_settings(root)

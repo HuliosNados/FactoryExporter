@@ -3,6 +3,7 @@ import csv
 import difflib
 import io
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -15,29 +16,164 @@ STARTER_SEMANTIC_MEMBERS = frozenset({
     'STARTER_SUMMARY.json',
 })
 _STARTER_NO_OBSERVATION = 'Нет наблюдения (неполная выгрузка)'
+_TIA_CREATED_RE = re.compile(r'<Created>[^<]*</Created>')
 
 
 def _key(raw):
     meta=raw.get('metadata') or {}
     if meta.get('winccflex_member'):return ('WINCC_FLEX',meta['winccflex_member'])
     if meta.get('starter_member'):return ('STARTER',meta['starter_member'])
-    if meta.get('tia_job_id'):return ('TIA',raw.get('object_id'),meta.get('controller_or_hmi_id'),Path(raw.get('path','')).suffix.casefold())
+    if meta.get('tia_job_id') or meta.get('tia_native_type'):
+        fname=Path(raw.get('path','')).name.casefold()
+        npath=meta.get('tia_native_path') or ''
+        if npath:
+            return ('TIA',npath,fname)
+        return ('TIA',raw.get('object_id'),meta.get('controller_or_hmi_id'),fname or Path(raw.get('path','')).suffix.casefold())
     return ('CLASSIC',raw.get('owner'),raw.get('software_id'),raw.get('name'))
 
 
-def compare_members(before,after,*,after_complete=False):
+def is_tia_xml_raw(raw):
+    """Return True when a RAW record represents an exported TIA Portal XML file."""
+    if not isinstance(raw, dict):
+        return False
+    meta = raw.get('metadata') or {}
+    if not (meta.get('tia_job_id') or meta.get('tia_native_type')):
+        return False
+    return Path(raw.get('path', '')).suffix.casefold() == '.xml'
+
+
+def strip_tia_export_metadata(xml_text):
+    """Normalize transient TIA export timestamp ``<Created>`` while preserving all engineering XML."""
+    return _TIA_CREATED_RE.sub('<Created/>', xml_text or '')
+
+
+def tia_xml_semantic_diff(old_text, new_text, *, old_label='Предыдущая версия', new_label='Выбранная версия'):
+    """Diff two TIA Portal XML exports without transient ``<Created>`` timestamp noise."""
+    norm_old = strip_tia_export_metadata(old_text)
+    norm_new = strip_tia_export_metadata(new_text)
+    if norm_old == norm_new:
+        return 'Инженерное содержимое XML совпадает (различается только дата экспорта <Created>).\n'
+    return text_diff(norm_old, norm_new, old_label=old_label, new_label=new_label)
+
+
+def _tia_tag_table_coverage(rows):
+    """Collect exported PLC/HMI TagTable native paths and (owner, name) pairs for a version."""
+    paths = set()
+    names = set()
+    for raw in rows:
+        meta = raw.get('metadata') or {}
+        nt = str(meta.get('tia_native_type') or '').casefold()
+        if 'tagtable' not in nt:
+            continue
+        if meta.get('tia_native_path'):
+            paths.add(str(meta['tia_native_path']))
+        owner = str(meta.get('tia_owner_name') or '').casefold()
+        tname = str(raw.get('name') or '').split(' · ')[0].casefold()
+        if tname:
+            names.add((owner, tname))
+    return paths, names
+
+
+def is_tia_compact_excluded(raw, counterpart_tables=None):
+    """Return True when a TIA RAW member is intentionally omitted by the COMPACT profile."""
+    meta = raw.get('metadata') or {}
+    nt = str(meta.get('tia_native_type') or '').casefold()
+    if not nt:
+        return False
+    if 'multilingualgraphic' in nt or nt.endswith('.cycle') or '.cycle.' in nt or nt.endswith('.graphiclist'):
+        return True
+    if nt in ('siemens.engineering.hmi.tag.tag', 'siemens.engineering.sw.tags.plctag') or nt.endswith(('.hmi.tag.tag', '.sw.tags.plctag')):
+        table_paths, table_names = counterpart_tables or (set(), set())
+        npath = str(meta.get('tia_native_path') or '')
+        if '/Tags[' in npath and npath.rsplit('/Tags[', 1)[0] in table_paths:
+            return True
+        owner = str(meta.get('tia_owner_name') or '').casefold()
+        for anc in (meta.get('tia_lineage') or ()):
+            if 'tagtable' in str(anc.get('native_type') or '').casefold():
+                aname = str(anc.get('name') or '').casefold()
+                if aname and (owner, aname) in table_names:
+                    return True
+    return False
+
+
+def compare_members(before,after,*,after_complete=False,before_profile=None,after_profile=None):
     left={};right={}
     for collection,rows in ((left,before),(right,after)):
         for raw in rows:
             key=_key(raw)
             if key in collection:raise ValueError('В версии неоднозначные ключи объектов; автоматическое сопоставление остановлено.')
             collection[key]=raw
+    bp = str(before_profile or '').strip().upper()
+    ap = str(after_profile or '').strip().upper()
+    right_tables = _tia_tag_table_coverage(after) if ap == 'COMPACT' else (set(), set())
+    left_tables = _tia_tag_table_coverage(before) if bp == 'COMPACT' else (set(), set())
     result=[]
     for key in sorted(left.keys()|right.keys(),key=repr):
         old=left.get(key);new=right.get(key)
-        state=('ABSENT' if after_complete else 'MISSING_UNKNOWN') if new is None else 'ADDED' if old is None else 'SAME' if old.get('sha256') and old['sha256']==new.get('sha256') else 'CHANGED'
+        if new is None:
+            if ap == 'COMPACT' and is_tia_compact_excluded(old, right_tables):
+                state = 'EXCLUDED_BY_PROFILE'
+            else:
+                state = 'ABSENT' if after_complete else 'MISSING_UNKNOWN'
+        elif old is None:
+            if bp == 'COMPACT' and is_tia_compact_excluded(new, left_tables):
+                state = 'EXCLUDED_BY_PROFILE'
+            else:
+                state = 'ADDED'
+        elif old.get('sha256') and old['sha256']==new.get('sha256'):
+            state = 'SAME'
+        else:
+            state = 'CHANGED'
         result.append(dict(key=key,name=(new or old).get('name',''),state=state,before=old,after=new))
     return result
+
+
+def refine_tia_xml_comparison(rows, workspace):
+    """Upgrade TIA XML pairs that differ only by ``<Created>`` timestamp to ``SAME_CONTENT``."""
+    from factory_desktop.services.pack_payloads import _index_bytes, payload_index
+    from factory_desktop.services.preview import MAX_SELECTED_BYTES, preview_raw
+    from factory_desktop.workers.cancellation import check_cancelled
+
+    index_cache = {}
+
+    def _read_verified_xml(raw):
+        meta = raw.get('metadata') or {}
+        if meta.get('legacy_library_root') and meta.get('legacy_version_id') and meta.get('legacy_member'):
+            key = (meta['legacy_library_root'], meta['legacy_version_id'], False)
+            if key not in index_cache:
+                index_cache[key] = payload_index(key[0], workspace, key[1], portable=False)[0]
+            ref = index_cache[key].get(meta['legacy_member'])
+            if ref is None or ref['sha256'] != raw.get('sha256'):
+                return None
+            return _index_bytes(ref).decode('utf-8-sig')
+        if meta.get('pack_library_root') and meta.get('pack_version_id') and meta.get('pack_member'):
+            key = (meta['pack_library_root'], meta['pack_version_id'], True)
+            if key not in index_cache:
+                index_cache[key] = payload_index(key[0], workspace, key[1], portable=True)[0]
+            ref = index_cache[key].get(meta['pack_member'])
+            if ref is None or ref['sha256'] != raw.get('sha256'):
+                return None
+            return _index_bytes(ref).decode('utf-8-sig')
+        val = preview_raw(raw, MAX_SELECTED_BYTES, workspace=workspace, expanded=True)
+        if val.get('error') or val.get('binary') or val.get('truncated'):
+            return None
+        return val.get('text') or ''
+
+    for row in rows:
+        check_cancelled()
+        if row.get('state') != 'CHANGED':
+            continue
+        before, after = row.get('before'), row.get('after')
+        if not (is_tia_xml_raw(before) and is_tia_xml_raw(after)):
+            continue
+        try:
+            t1 = _read_verified_xml(before)
+            t2 = _read_verified_xml(after)
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if t1 is not None and t2 is not None and strip_tia_export_metadata(t1) == strip_tia_export_metadata(t2):
+            row['state'] = 'SAME_CONTENT'
+    return rows
 
 
 def text_diff(old,new,*,old_label='Предыдущая версия',new_label='Выбранная версия'):

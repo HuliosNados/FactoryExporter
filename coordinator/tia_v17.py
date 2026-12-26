@@ -194,7 +194,7 @@ def verify_direct_source(before, source):
             return {'source_unchanged': unchanged, 'after': after, 'portal_sidecars_excluded': True}
 
 
-def project_request_v17(project, workspace, destination=None):
+def project_request_v17(project, workspace, destination=None, *, tia_mode=None):
     """Admit a local project; reviewed physical attachment remains optional."""
     generation = str(project.get('version', '17'))
     source = validate_container(project['path'], generation)
@@ -216,8 +216,10 @@ def project_request_v17(project, workspace, destination=None):
     if descriptor_row['sha256'] != source_hash:
         raise ValueError('TIA_V17_SOURCE_CHANGED_REFRESH')
     name = project.get('name') or source.stem
-    machine = project.get('machine') or ''
-    if machine and not name.casefold().startswith(machine.casefold()):
+    machine = (project.get('machine') or '').strip()
+    if (machine
+            and machine.casefold() not in ('unknown', 'самостоятельный проект', 'локальный проект')
+            and not name.casefold().startswith(machine.casefold())):
         name = f'{machine} · {name}'
     doc = {'schema': 'factory-job-request-v3', 'request_id': str(uuid.uuid4()), 'operation': 'create',
            'execution_kind': 'NATIVE', 'profile': PROFILE if generation == '17' else 'TIA_PROJECT', 'checkpoint': None,
@@ -225,6 +227,8 @@ def project_request_v17(project, workspace, destination=None):
            'source': {'format': 'TIA_PORTAL', 'exact_version': generation, 'descriptor_id': descriptor,
                       'display_name': name, 'path': str(source),
                       'expected_sha256': source_hash, 'container_manifest_sha256': container_hash}}
+    if tia_mode is not None:
+        doc['source']['tia_mode'] = tia_mode
     if destination is not None:
         doc['delivery'] = {'destination': str(Path(destination).absolute())}
     return validate_request(doc)

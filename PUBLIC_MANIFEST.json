@@ -48,13 +48,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 13108,
-      "sha256": "46e3575cde2d26f81bd0471571145c2e43f9ec2a42b359fd3075d3d95515f283"
+      "bytes": 13214,
+      "sha256": "e6839276eb9be02c93411bb2909b0dc7b11a68a088869034439df4fb7ac8f695"
     },
     {
       "path": "README_RU.md",
-      "bytes": 19752,
-      "sha256": "ca2d2d88fedc1aa03ccbc72e6f31de46511bdafc7eb7dc581c78ccc0f879cccb"
+      "bytes": 19891,
+      "sha256": "26d0503723535df573a42980686da1961a839b404c4015080a35b6efb92d820c"
     },
     {
       "path": "SECURITY.md",
@@ -113,8 +113,8 @@
     },
     {
       "path": "coordinator/adapters/tia_v17.py",
-      "bytes": 34555,
-      "sha256": "bab773b0a3eb1d51f47b1616a61f30ec54ccdb3c6ce522e6ca60156df821d395"
+      "bytes": 35183,
+      "sha256": "1b70bcebfc8244c14e521d2acabb69cc7cfbcde3beec9e2c3d4126525f8166a4"
     },
     {
       "path": "coordinator/adapters/winccflex.py",
@@ -123,8 +123,8 @@
     },
     {
       "path": "coordinator/ai_pack.py",
-      "bytes": 228245,
-      "sha256": "eac18ddea6f1f9b1f8783863a6e5d5af3d64cf6b36c3b701105f5b0a0aa5bc4a"
+      "bytes": 230929,
+      "sha256": "7fa11e4dd510db1debe82ca22dee0cb56760b0d48c151aa9f505a345b81e7857"
     },
     {
       "path": "coordinator/backup.py",
@@ -223,8 +223,8 @@
     },
     {
       "path": "coordinator/contracts.py",
-      "bytes": 9145,
-      "sha256": "7b8d7082df3d06f0041dcaef6b75007e0b901efc39456da1e861e59ebb0d7aa0"
+      "bytes": 9398,
+      "sha256": "5a4c32e8d6ed9ed6c027bdd34e34b64818c70f8a007b7edc9fd696230cacc258"
     },
     {
       "path": "coordinator/delivery.py",
@@ -303,8 +303,8 @@
     },
     {
       "path": "coordinator/pack_catalog.py",
-      "bytes": 36474,
-      "sha256": "46f556d081041d09297ef9c9e7bd46beb47f5ef48706be92e6237a9099b076fa"
+      "bytes": 43026,
+      "sha256": "58c2f11cbc80e425d8ee279377349c2d5e2b1e41e7531962ff9646eaae14d111"
     },
     {
       "path": "coordinator/pack_documents.py",
@@ -358,8 +358,8 @@
     },
     {
       "path": "coordinator/settings.py",
-      "bytes": 4443,
-      "sha256": "0053d844ac49b19f923b39c57303906e760215ba9ed50f10c262591fbdd331d9"
+      "bytes": 5535,
+      "sha256": "881b6b9b0af0298ee30c218dae51196e5b39519e2c9300aef8bd42e61171c591"
     },
     {
       "path": "coordinator/source_identity.py",
@@ -413,8 +413,8 @@
     },
     {
       "path": "coordinator/tia_v17.py",
-      "bytes": 19703,
-      "sha256": "0ff8f05645bde4da9878469181cd00c969fa62b50d373d21959f03406ba40348"
+      "bytes": 19955,
+      "sha256": "d4ff27d3fa7a650a018dde7b9ae8b2e167dbf3e07d4b43fcdce800a8daedfe17"
     },
     {
       "path": "coordinator/tia_worker_build.py",
@@ -1173,23 +1173,23 @@
     },
     {
       "path": "desktop/factory_desktop/locales/de.json",
-      "bytes": 290862,
-      "sha256": "c767fb5cad97f66babfbb1383eb62a4a6b2cf79636272aa3901fae75aac2c001"
+      "bytes": 296654,
+      "sha256": "7f3d8216d8758ad74064748fa297e92632b3c860775b8aa36ca26060b0755e70"
     },
     {
       "path": "desktop/factory_desktop/locales/en.json",
-      "bytes": 278154,
-      "sha256": "49e184fa49e8e436fb9b631205ce3d65dd91dc2b5e2c0f8dfc1802c785821e7b"
+      "bytes": 283592,
+      "sha256": "94fe6ef1cc29a989ccfc8cf282cff83ce47cc83d9cc50cabe8c9ec2fe0ac3c36"
     },
     {
       "path": "desktop/factory_desktop/locales/es.json",
-      "bytes": 296737,
-      "sha256": "bd68f67df6e9334cd5b2a0d595c4c0b661e487c51f72a7e637ee0009ef72232a"
+      "bytes": 302406,
+      "sha256": "00e3a3d1c61fe48947cbdc582a128ad17a21162c3356d87b0d15e6d988840603"
     },
     {
       "path": "desktop/factory_desktop/locales/patterns.json",
-      "bytes": 131441,
-      "sha256": "bb4fcc555008bf3d7cb1bf3cd39b6825d0e5ddaffd6a2bbf4355caadff67ff79"
+      "bytes": 136029,
+      "sha256": "87603f4cd8ebd2203495fd8e032bf031544d65c792040d230a6a8d9c1f39a03a"
     },
     {
       "path": "desktop/factory_desktop/locales/ru.json",
@@ -1198,8 +1198,8 @@
     },
     {
       "path": "desktop/factory_desktop/locales/zh.json",
-      "bytes": 273482,
-      "sha256": "a6a998ac57c370a62df69ab4a609d8aa701f987b6df21edddb98df5b7f7f6e51"
+      "bytes": 278829,
+      "sha256": "f106224df88374978ecc15b6809ebec122f035363bfaad5def070c8f6baca177"
     },
     {
       "path": "desktop/factory_desktop/models/__init__.py",
@@ -1278,8 +1278,8 @@
     },
     {
       "path": "desktop/factory_desktop/services/coordinator_jobs.py",
-      "bytes": 26194,
-      "sha256": "6e816c46b61c1a4ffae43a68b25c06b4de8d4e9851a26771f15309cd681e212b"
+      "bytes": 26445,
+      "sha256": "4159c2adae37e234fea9967a10615494d8158738f687031049120e688efc08be"
     },
     {
       "path": "desktop/factory_desktop/services/environment.py",
@@ -1298,8 +1298,8 @@
     },
     {
       "path": "desktop/factory_desktop/services/job_details.py",
-      "bytes": 22164,
-      "sha256": "8d88a43eecc2a4dcbe600b2285c49bcd5df272bb1245c2d624801c0fa1ede670"
+      "bytes": 22483,
+      "sha256": "e405efc6dc06d6eea87ad98e7f43cda88640e02fe637b840de32e1fbcbc719b3"
     },
     {
       "path": "desktop/factory_desktop/services/job_diagnostics.py",
@@ -1323,13 +1323,13 @@
     },
     {
       "path": "desktop/factory_desktop/services/operator_jobs.py",
-      "bytes": 11931,
-      "sha256": "7dea3ffc29f5134d39dd09738877badfafbb35b8efef78034d814376fb586068"
+      "bytes": 12061,
+      "sha256": "4717d6e4f5431317716bcebb799000ea98e515688314eed12a4ef9afc29cf0b1"
     },
     {
       "path": "desktop/factory_desktop/services/pack_compare.py",
-      "bytes": 22714,
-      "sha256": "e270cb28f937f2428b4b7e353ed917fbec8f1f7d79455e4f081c9ea6577d9daa"
+      "bytes": 29041,
+      "sha256": "90a3ae16b9c3369d663d886132cc9a703585f43e7d5269654fbb7f1fa167c2cc"
     },
     {
       "path": "desktop/factory_desktop/services/pack_deletion.py",
@@ -1338,13 +1338,13 @@
     },
     {
       "path": "desktop/factory_desktop/services/pack_payloads.py",
-      "bytes": 15722,
-      "sha256": "a40beffa197c4c7eda165fe2c369d7868b1c19a2d2b3a523a07118a093f0a4d0"
+      "bytes": 16921,
+      "sha256": "cb1115eca0a0f71510072bbdffb005b789312d217bf22b865f4ade6514989a71"
     },
     {
       "path": "desktop/factory_desktop/services/pack_sources.py",
-      "bytes": 25841,
-      "sha256": "ae2823300db7c779078c39833cc75423d3cd126e6fa5ac381e078559395e4f1e"
+      "bytes": 29976,
+      "sha256": "50505317ba748ebeaed9e119f946a3b8776e7e3815eb00916e6e0532fa8a8dc8"
     },
     {
       "path": "desktop/factory_desktop/services/pack_version.py",
@@ -1418,8 +1418,8 @@
     },
     {
       "path": "desktop/factory_desktop/services/tia_smart.py",
-      "bytes": 27606,
-      "sha256": "ab36ff0722ff561ffb5e98c59ae5b40a4ab8b4d98bb47c5eaa5e1456da4ca0f3"
+      "bytes": 29229,
+      "sha256": "c3cbfe83d1aa8d1ff8c802b73036db5b7736b9d31c33fdb5338395d89a2eb3bd"
     },
     {
       "path": "desktop/factory_desktop/services/tia_topology.py",
@@ -1533,8 +1533,8 @@
     },
     {
       "path": "desktop/factory_desktop/ui/engineering_browser.py",
-      "bytes": 79522,
-      "sha256": "6078510704272ba9f1c5634f6aca4c0bd8ba16630c1ab84fad520929eb80c8de"
+      "bytes": 86400,
+      "sha256": "c53aa3a9bf5c085cc7e066b75ac1c8a5f92773735b3c1e9da02d57e7e56b8d0d"
     },
     {
       "path": "desktop/factory_desktop/ui/frame_motion.py",
@@ -1568,8 +1568,8 @@
     },
     {
       "path": "desktop/factory_desktop/ui/jobs_v01.py",
-      "bytes": 77917,
-      "sha256": "801fdc28e5278a1442b637d5f686479ed73cca6c1faf0653423b31656ba25449"
+      "bytes": 80994,
+      "sha256": "ceaa5141506dccb2737cba0cea440d050e0634c8ed05b29d7c1d5c9f33fdc73b"
     },
     {
       "path": "desktop/factory_desktop/ui/library_relocation.py",
@@ -1598,13 +1598,13 @@
     },
     {
       "path": "desktop/factory_desktop/ui/pack_catalogue.py",
-      "bytes": 16343,
-      "sha256": "d99b433eab6af5c07e3f60bf98b0a9c772726100abf008decf2584b043bec1d0"
+      "bytes": 21536,
+      "sha256": "c87f51b0dce807601f46914a0c98226d2be4a48bcda511133ab38c050564d792"
     },
     {
       "path": "desktop/factory_desktop/ui/pack_catalogue_view.py",
-      "bytes": 36906,
-      "sha256": "80e8ed6f44acf6d63ac0c33ace256936fbfa555c0c1205b0be8dcaf23a8e1623"
+      "bytes": 37691,
+      "sha256": "7e207303f51e24387118d3a10725cf63aa20371f6c89d299dbbd716603ca2ae7"
     },
     {
       "path": "desktop/factory_desktop/ui/pack_transfer.py",
@@ -1623,8 +1623,8 @@
     },
     {
       "path": "desktop/factory_desktop/ui/project_pack_view.py",
-      "bytes": 12161,
-      "sha256": "a31d6d7d7b5929f73820807f5cc69040ad7b8608f5ae7328d5200fe72ebb78a6"
+      "bytes": 13323,
+      "sha256": "7399f92ad5030a02ec6835b7f207b2bb37c7d0ceffb2684f135d2f07ea6d4453"
     },
     {
       "path": "desktop/factory_desktop/ui/projects.py",
@@ -1648,8 +1648,8 @@
     },
     {
       "path": "desktop/factory_desktop/ui/raw_preview.py",
-      "bytes": 112084,
-      "sha256": "04ae1af876c17d129a61afeeccd24486d323bc069fc8fa123797ba3b6ac7927f"
+      "bytes": 116088,
+      "sha256": "7a34f5ebdc23cb40b61667b0072c34333badb4b9589f054c0ef4c9dc47ca6887"
     },
     {
       "path": "desktop/factory_desktop/ui/source_pager.py",
@@ -1713,18 +1713,18 @@
     },
     {
       "path": "desktop/factory_desktop/ui/version_compare.py",
-      "bytes": 33615,
-      "sha256": "f02bc2ca952600552680c91f375fc46f232d27a831a36f14036c7c50b1843a48"
+      "bytes": 36580,
+      "sha256": "68fdd4a7dc5ad30849e73d1024131668a28c15e0b44313637e2fa8e2ccbab122"
     },
     {
       "path": "desktop/factory_desktop/ui/window.py",
-      "bytes": 194155,
-      "sha256": "faa87b8ccb13f44f145e5093bda5e85f1d62a0fbecfa93785893ddadb17da3a0"
+      "bytes": 198327,
+      "sha256": "7d01b496a7f82ab7bfbec6931a9de9d81c50060dea68d2176e9a51ce56a0e311"
     },
     {
       "path": "desktop/factory_desktop/version.py",
       "bytes": 19,
-      "sha256": "d5bc6aaac254fe917875165765ca7243e79581e2a1aee63bab63140ce15785e2"
+      "sha256": "dabff07191a6a434269c3f1fcc88acb25a13035453ed7fa90a014ea51c54dbb2"
     },
     {
       "path": "desktop/factory_desktop/workers/__init__.py",
@@ -1993,8 +1993,8 @@
     },
     {
       "path": "desktop/tests/test_job_diagnostics.py",
-      "bytes": 11119,
-      "sha256": "7673918f6c42a40e478be9990ee358d2cd4dd7d304d7ad96184a7e934e2aca17"
+      "bytes": 15638,
+      "sha256": "5171848bb3999a532c304b0816b20403eb1b5795f308f7cbcfba09fa71b4bbe6"
     },
     {
       "path": "desktop/tests/test_job_metrics_v01.py",
@@ -2402,6 +2402,11 @@
       "sha256": "dc607dd1dd8ed77ff8d4379077e1c4f85c7338064bc022d690f025aa345ae03b"
     },
     {
+      "path": "desktop/tests/test_tia_compact_export.py",
+      "bytes": 44802,
+      "sha256": "c57db54c52130b490a6f7e24feacdc65f519f47e5b1a4566b58ba5a79a136e22"
+    },
+    {
       "path": "desktop/tests/test_tia_continuation.py",
       "bytes": 6266,
       "sha256": "e2f386baceac602af7479b9ae60f1c696f4e246f7bb9f1977c3e62eafd4a5254"
@@ -2438,8 +2443,8 @@
     },
     {
       "path": "desktop/tests/test_tia_smart_structure.py",
-      "bytes": 9914,
-      "sha256": "3bc2480c07ea6c123029063167e57dc75d1d26c92ead0ba4676bdae0f9ad13a3"
+      "bytes": 14919,
+      "sha256": "ff303f6c85c227ad05c01b7935380c04cbc332fd1c5abb54630002b4c4d56e63"
     },
     {
       "path": "desktop/tests/test_tia_source_copies.py",
@@ -2713,8 +2718,8 @@
     },
     {
       "path": "docs/FactoryExporter.html",
-      "bytes": 151693,
-      "sha256": "ba1ff6cdb43942e595fdac52567bbf46de9eddd1d80986a0765849cd82945bd5"
+      "bytes": 153907,
+      "sha256": "0b53aea306df36ed1a10bd41bb08266515edd9e508c1218acedf83f57a7607be"
     },
     {
       "path": "docs/GITHUB_RELEASE_GUIDE_RU.md",
@@ -2728,13 +2733,13 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 37208,
-      "sha256": "0508aa2ebcf896bb91f66a511699148eac7910840d92a0d4be9e76f1bba62f77"
+      "bytes": 43475,
+      "sha256": "7250e954a6999b117f6f23dfc00e72c2ce613ec6d14e6d89b59b855f785f1cee"
     },
     {
       "path": "docs/UI_CHANGELOG.md",
-      "bytes": 52074,
-      "sha256": "3655f07f103fe531af0947cca6dfa825064f182c26b5268001bf1e6236894a63"
+      "bytes": 56861,
+      "sha256": "45fbcad8a6b241e0b69879d305b8ff51be27320a082612c7abb8e2f82a43ffa2"
     },
     {
       "path": "docs/UI_UX_ROADMAP.md",
@@ -2813,8 +2818,8 @@
     },
     {
       "path": "native/KT4_BULK_FIRST_0.2_CONTINUATION/src/TiaWorker.cs",
-      "bytes": 164145,
-      "sha256": "5e7ea90b7a8c6eceece14e4da7f9637231ec2583c8d9cca82859f226a546d7ca"
+      "bytes": 170906,
+      "sha256": "53d3720e03473dc3f9720ed01827f7e5d5124e0efc44a82918b1ac2ea5a041b2"
     },
     {
       "path": "native/KT4_TIA_LAB/tools/audit_native_run.py",

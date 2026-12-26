@@ -1205,6 +1205,17 @@ def parse_classic_block_metadata_csv(csv_text: str) -> list[dict[str, str]]:
 # Siemens Openness PLC Tag, DB (with S7 Standard byte offsets), and Logic parsers
 # ---------------------------------------------------------------------------
 
+def _parse_plc_tag_element(child: ET.Element) -> dict[str, str]:
+    attrs = _attr_map(child)
+    comment = _best_multilingual_text(_find_direct_composition(child, 'Comment'))
+    return {
+        'name': attrs.get('Name', ''),
+        'address': attrs.get('LogicalAddress', ''),
+        'data_type': attrs.get('DataTypeName', ''),
+        'comment': comment,
+    }
+
+
 def parse_plc_tag(xml_text: str) -> dict[str, str] | None:
     try:
         root = ET.fromstring(xml_text)
@@ -1212,15 +1223,23 @@ def parse_plc_tag(xml_text: str) -> dict[str, str] | None:
         return None
     for child in root:
         if _local(child.tag) == 'SW.Tags.PlcTag':
-            attrs = _attr_map(child)
-            comment = _best_multilingual_text(_find_direct_composition(child, 'Comment'))
-            return {
-                'name': attrs.get('Name', ''),
-                'address': attrs.get('LogicalAddress', ''),
-                'data_type': attrs.get('DataTypeName', ''),
-                'comment': comment,
-            }
+            return _parse_plc_tag_element(child)
     return None
+
+
+def parse_plc_tag_table(xml_text: str) -> list[dict[str, str]]:
+    """Extract all PLC tags embedded inside a `SW.Tags.PlcTagTable` Openness XML."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    out: list[dict[str, str]] = []
+    for elem in root.iter():
+        if _local(elem.tag) == 'SW.Tags.PlcTag':
+            item = _parse_plc_tag_element(elem)
+            if item['name']:
+                out.append(item)
+    return out
 
 
 def _s7_elementary_size(dtype: str) -> tuple[int, int, str] | None:
@@ -2040,6 +2059,54 @@ def _extract_function_list_entries(node: ET.Element) -> list[str]:
     return events
 
 
+def _parse_hmi_tag_element(child: ET.Element, *, tag_table: str = '') -> dict[str, Any]:
+    attrs = _attr_map(child)
+    links = _link_map(child)
+    comment = _best_multilingual_text(_find_direct_composition(child, 'Comment'), include_alt=True)
+    scaling = ''
+    if attrs.get('LinearScaling', '').lower() == 'true':
+        scaling = (
+            f'PLC[{attrs.get("ScalingPlcLow", "0")}..{attrs.get("ScalingPlcHigh", "10")}]'
+            f'->HMI[{attrs.get("ScalingHmiLow", "0")}..{attrs.get("ScalingHmiHigh", "100")}]'
+        )
+    tag_events: list[str] = []
+    for ev_node in child.iter():
+        if _local(ev_node.tag) == 'Hmi.Event.Event':
+            ev_name = _attr_map(ev_node).get('Name', 'Event')
+            entries = _extract_function_list_entries(ev_node)
+            if entries:
+                tag_events.append(f'{ev_name}: {"; ".join(entries)}')
+    multiplex_parts: list[str] = []
+    if attrs.get('UseMultiplexing', '').lower() == 'true':
+        idx_tag = links.get('MultiplexTag', '')
+        mpx_entries: list[str] = []
+        for m_node in child.iter():
+            if _local(m_node.tag) == 'Hmi.Tag.MultiplexEntry':
+                ma = _attr_map(m_node)
+                ml = _link_map(m_node)
+                idx_val = ma.get('Index', ma.get('Value', ''))
+                tgt = ml.get('Tag', ml.get('TargetTag', ''))
+                if tgt:
+                    mpx_entries.append(f'{idx_val}->{tgt}' if idx_val else tgt)
+        if idx_tag or mpx_entries:
+            sample = ', '.join(mpx_entries[:8]) + (f' …(+{len(mpx_entries) - 8})' if len(mpx_entries) > 8 else '')
+            multiplex_parts.append(f'Multiplex(idx={idx_tag or "?"}: {sample})')
+    return {
+        'name': attrs.get('Name', ''),
+        'address': attrs.get('LogicalAddress', ''),
+        'data_type': links.get('DataType', attrs.get('Coding', '')),
+        'hmi_type': links.get('HmiDataType', ''),
+        'connection': links.get('Connection', ''),
+        'persistency': attrs.get('Persistency', ''),
+        'scaling': scaling,
+        'start_value': attrs.get('StartValue', ''),
+        'events': tag_events,
+        'multiplex': '; '.join(multiplex_parts),
+        'tag_table': tag_table,
+        'comment': comment,
+    }
+
+
 def parse_hmi_tag(xml_text: str) -> dict[str, Any] | None:
     try:
         root = ET.fromstring(xml_text)
@@ -2047,52 +2114,28 @@ def parse_hmi_tag(xml_text: str) -> dict[str, Any] | None:
         return None
     for child in root:
         if _local(child.tag) == 'Hmi.Tag.Tag':
-            attrs = _attr_map(child)
-            links = _link_map(child)
-            comment = _best_multilingual_text(_find_direct_composition(child, 'Comment'), include_alt=True)
-            scaling = ''
-            if attrs.get('LinearScaling', '').lower() == 'true':
-                scaling = (
-                    f'PLC[{attrs.get("ScalingPlcLow", "0")}..{attrs.get("ScalingPlcHigh", "10")}]'
-                    f'->HMI[{attrs.get("ScalingHmiLow", "0")}..{attrs.get("ScalingHmiHigh", "100")}]'
-                )
-            tag_events: list[str] = []
-            for ev_node in child.iter():
-                if _local(ev_node.tag) == 'Hmi.Event.Event':
-                    ev_name = _attr_map(ev_node).get('Name', 'Event')
-                    entries = _extract_function_list_entries(ev_node)
-                    if entries:
-                        tag_events.append(f'{ev_name}: {"; ".join(entries)}')
-            multiplex_parts: list[str] = []
-            if attrs.get('UseMultiplexing', '').lower() == 'true':
-                idx_tag = links.get('MultiplexTag', '')
-                mpx_entries: list[str] = []
-                for m_node in child.iter():
-                    if _local(m_node.tag) == 'Hmi.Tag.MultiplexEntry':
-                        ma = _attr_map(m_node)
-                        ml = _link_map(m_node)
-                        idx_val = ma.get('Index', ma.get('Value', ''))
-                        tgt = ml.get('Tag', ml.get('TargetTag', ''))
-                        if tgt:
-                            mpx_entries.append(f'{idx_val}->{tgt}' if idx_val else tgt)
-                if idx_tag or mpx_entries:
-                    sample = ', '.join(mpx_entries[:8]) + (f' …(+{len(mpx_entries) - 8})' if len(mpx_entries) > 8 else '')
-                    multiplex_parts.append(f'Multiplex(idx={idx_tag or "?"}: {sample})')
-            return {
-                'name': attrs.get('Name', ''),
-                'address': attrs.get('LogicalAddress', ''),
-                'data_type': links.get('DataType', attrs.get('Coding', '')),
-                'hmi_type': links.get('HmiDataType', ''),
-                'connection': links.get('Connection', ''),
-                'persistency': attrs.get('Persistency', ''),
-                'scaling': scaling,
-                'start_value': attrs.get('StartValue', ''),
-                'events': tag_events,
-                'multiplex': '; '.join(multiplex_parts),
-                'tag_table': '',
-                'comment': comment,
-            }
+            return _parse_hmi_tag_element(child)
     return None
+
+
+def parse_hmi_tag_table(xml_text: str) -> list[dict[str, Any]]:
+    """Extract all HMI tags embedded inside a `Hmi.Tag.TagTable` Openness XML."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    table_name = ''
+    for child in root:
+        if _local(child.tag) == 'Hmi.Tag.TagTable':
+            table_name = _attr_map(child).get('Name', '')
+            break
+    out: list[dict[str, Any]] = []
+    for elem in root.iter():
+        if _local(elem.tag) == 'Hmi.Tag.Tag':
+            item = _parse_hmi_tag_element(elem, tag_table=table_name)
+            if item['name']:
+                out.append(item)
+    return out
 
 
 def _extract_first_tag_name(node: ET.Element) -> str:
@@ -3285,6 +3328,8 @@ def export_ai_pack(
                     item = parse_plc_tag(text)
                     if item and item['name']:
                         plc_tags_by_proj[owner_id].append(item)
+                elif stype == 'SW.Tags.PlcTagTable':
+                    plc_tags_by_proj[owner_id].extend(parse_plc_tag_table(text))
                 elif stype in ('SW.Blocks.GlobalDB', 'SW.Blocks.InstanceDB'):
                     item = parse_db_block(text)
                     if item:
@@ -3300,6 +3345,10 @@ def export_ai_pack(
                 elif stype == 'Hmi.Tag.Tag':
                     item = parse_hmi_tag(text)
                     if item and item['name']:
+                        item['_obj_hash'] = obj_hash
+                        hmi_tags_by_proj[owner_id].append(item)
+                elif stype == 'Hmi.Tag.TagTable':
+                    for item in parse_hmi_tag_table(text):
                         item['_obj_hash'] = obj_hash
                         hmi_tags_by_proj[owner_id].append(item)
                 elif stype.startswith('Hmi.Screen.'):
@@ -3372,6 +3421,8 @@ def export_ai_pack(
         if not omap:
             continue
         for tag in hmi_tags_by_proj.get(pid, ()):
+            if tag.get('tag_table'):
+                continue
             meta_o = omap.get(tag.get('_obj_hash', ''))
             if meta_o and 'TagTable' in meta_o.get('parent_type', '') and meta_o.get('parent_name'):
                 tag['tag_table'] = meta_o['parent_name']
@@ -3379,6 +3430,30 @@ def export_ai_pack(
             meta_o = omap.get(sc.get('_obj_hash', ''))
             if meta_o and 'Folder' in meta_o.get('parent_type', '') and meta_o.get('parent_name'):
                 sc['folder'] = meta_o['parent_name']
+
+    # Post-scan deduplication: legacy FULL TIA exports contain both TagTable and individual Tag XMLs.
+    for pid, ptags in list(plc_tags_by_proj.items()):
+        dedup_plc: dict[tuple[str, str, str], dict[str, str]] = {}
+        for t in ptags:
+            key = (t.get('name', ''), t.get('address', ''), t.get('data_type', ''))
+            prev = dedup_plc.get(key)
+            if prev is None or (not prev.get('comment') and t.get('comment')):
+                dedup_plc[key] = t
+        plc_tags_by_proj[pid] = list(dedup_plc.values())
+
+    for pid, htags in list(hmi_tags_by_proj.items()):
+        dedup_hmi: dict[tuple[str, str], dict[str, Any]] = {}
+        for t in htags:
+            key = (t.get('tag_table', ''), t.get('name', ''))
+            prev = dedup_hmi.get(key)
+            if prev is None:
+                dedup_hmi[key] = t
+            else:
+                prev_score = bool(prev.get('connection')) + bool(prev.get('comment')) + bool(prev.get('events')) + bool(prev.get('scaling'))
+                curr_score = bool(t.get('connection')) + bool(t.get('comment')) + bool(t.get('events')) + bool(t.get('scaling'))
+                if curr_score > prev_score:
+                    dedup_hmi[key] = t
+        hmi_tags_by_proj[pid] = list(dedup_hmi.values())
 
     # Post-scan enrichment 2: remap Classic symbol program labels & deduplicate AWL with human CPU names
     for pid, syms in classic_syms_by_proj.items():

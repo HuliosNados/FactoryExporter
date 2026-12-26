@@ -50,7 +50,7 @@ def project_queue_issue(project, starter_scope, *, allow_legacy_starter=False):
     return '\n'.join(issues)
 
 
-def add_projects(workspace, projects, *, destination=None, classic_mode=None, sources=()):
+def add_projects(workspace, projects, *, destination=None, classic_mode=None, tia_mode=None, sources=()):
     """Validate scoped requests and append them atomically to the operator queue."""
     from .project_sources import source_for_project
     from .project_browser import output_issue
@@ -87,6 +87,8 @@ def add_projects(workspace, projects, *, destination=None, classic_mode=None, so
             kwargs = {'destination':destination}
             if member is project:
                 kwargs['classic_mode'] = mode
+                if fmt == 'TIA_PORTAL' and tia_mode is not None:
+                    kwargs['tia_mode'] = tia_mode
             siblings.append(bound_project_request(member,workspace,**kwargs))
             roots.append(source_root)
         if any(s['source'].get('format')=='WINCC_FLEXIBLE' for s in siblings):

@@ -49,8 +49,12 @@ from factory_desktop.i18n import current_language, tr
 from factory_desktop.services.pack_compare import (
     STARTER_SEMANTIC_MEMBERS,
     compare_members,
-    starter_semantic_diff, winccflex_semantic_diff, winccflex_comparable,
+    is_tia_xml_raw,
+    starter_semantic_diff,
     text_diff,
+    tia_xml_semantic_diff,
+    winccflex_comparable,
+    winccflex_semantic_diff,
 )
 from factory_desktop.services.preview import MAX_SELECTED_BYTES, preview_raw
 from .theme import (
@@ -63,19 +67,23 @@ from .ui_kit import KitIcon, LoadingIndicator, MetricCard, paint_status_pill
 
 LABELS = {
     'SAME': 'Совпадает SHA-256',
+    'SAME_CONTENT': 'Совпадает содержимое XML',
     'CHANGED': 'Изменён',
     'ADDED': 'Есть только в новой версии',
     'ABSENT': 'Нет в полной новой версии',
     'MISSING_UNKNOWN': 'Нет в частичной версии: удаление не доказано',
+    'EXCLUDED_BY_PROFILE': 'Исключено профилем Compact',
 }
 
 STATE_TONES = {
     'SAME': 'neutral',
+    'SAME_CONTENT': 'neutral',
     'CHANGED': 'partial',
     'ADDED': 'ready',
     'ABSENT': 'error',
     # Absence in a partial export is never proven deletion, so keep amber warning tone.
     'MISSING_UNKNOWN': 'partial',
+    'EXCLUDED_BY_PROFILE': 'neutral',
 }
 
 FILTER_ALL = 'ALL'
@@ -100,7 +108,7 @@ _FILTER_STATES = {
     FILTER_CHANGED: frozenset({'CHANGED'}),
     FILTER_ADDED: frozenset({'ADDED'}),
     FILTER_MISSING: frozenset({'ABSENT', 'MISSING_UNKNOWN'}),
-    FILTER_SAME: frozenset({'SAME'}),
+    FILTER_SAME: frozenset({'SAME', 'SAME_CONTENT'}),
 }
 
 _FILTER_ALIASES = {
@@ -350,6 +358,7 @@ _DIFF_SUMMARY_PREFIXES = (
     'Без изменений', 'Ограничения', 'Полнота', 'Текст совпадает', 'Выберите объект',
     'Нет объектов', 'Чтение выбранного', 'Файл пуст', '// Показана только часть',
     'Не удалось открыть исходник:', 'Для этого объекта ', 'Сравнение ',
+    'Инженерное содержимое XML',
     'Привод:', 'Параметры:', 'Теги:', 'Экраны:', 'Аварии:', 'Скрипты:', 'Соединения:',
 )
 
@@ -371,7 +380,19 @@ def _localize_diff_text(text: str) -> str:
 class VersionComparison(QDialog):
     """Read-only modal diff viewer comparing members of two saved RAW versions."""
 
-    def __init__(self, workspace, tasks, before, after, after_complete, parent=None):
+    def __init__(
+        self,
+        workspace,
+        tasks,
+        before,
+        after,
+        after_complete,
+        parent=None,
+        *,
+        before_profile=None,
+        after_profile=None,
+        precomputed_rows=None,
+    ):
         """Build the comparison dialog from two RAW member lists.
 
         Parameters:
@@ -422,10 +443,30 @@ class VersionComparison(QDialog):
         row_layout.addLayout(labels, 1)
         layout.addWidget(header)
 
-        rows = compare_members(before, after, after_complete=self._after_complete)
+        rows = (
+            list(precomputed_rows) if precomputed_rows is not None
+            else compare_members(
+                before, after, after_complete=self._after_complete,
+                before_profile=before_profile, after_profile=after_profile,
+            )
+        )
         counts = Counter(row['state'] for row in rows)
         missing_count = counts['ABSENT'] + counts['MISSING_UNKNOWN']
         diff_count = counts['CHANGED'] + counts['ADDED'] + missing_count
+        same_count = counts['SAME'] + counts['SAME_CONTENT']
+        excluded_count = counts['EXCLUDED_BY_PROFILE']
+        if before_profile or after_profile:
+            p_old = 'Compact' if str(before_profile or '').upper() == 'COMPACT' else 'Full'
+            p_new = 'Compact' if str(after_profile or '').upper() == 'COMPACT' else 'Full'
+            notice_text = f'Сравнение профилей TIA Portal: {p_old} → {p_new}.'
+            if excluded_count:
+                notice_text += (
+                    f' Исключено профилем Compact: {excluded_count} '
+                    '(дубли тегов из TagTable, графика, циклы — не считаются удалением).'
+                )
+            else:
+                notice_text += ' Отсутствие объекта в частичной выгрузке не доказывает его удаления.'
+            self.notice.setText(tr(notice_text))
 
         summary = QHBoxLayout()
         summary.setSpacing(8)
@@ -462,9 +503,9 @@ class VersionComparison(QDialog):
             (
                 FILTER_SAME,
                 'Совпадают',
-                counts['SAME'],
+                same_count,
                 'neutral',
-                'Показать объекты с идентичным SHA-256.',
+                'Показать объекты с идентичным SHA-256 или совпадающим содержимым XML.',
             ),
         )
         for key, card_title, value, tone, tip in card_specs:
@@ -678,12 +719,20 @@ class VersionComparison(QDialog):
         )
         flex_member = ((row.get('after') or row.get('before') or {}).get('metadata') or {}).get('winccflex_member')
         starter_diff = state == 'CHANGED' and (starter_member in STARTER_SEMANTIC_MEMBERS or winccflex_comparable(flex_member))
-        self.raw_diff_toggle.setVisible(starter_diff)
-        use_raw_diff = starter_diff and self.raw_diff_toggle.isChecked()
+        tia_xml_diff = (
+            state in ('CHANGED', 'SAME_CONTENT')
+            and is_tia_xml_raw(row.get('before'))
+            and is_tia_xml_raw(row.get('after'))
+        )
+        semantic_available = starter_diff or tia_xml_diff
+        self.raw_diff_toggle.setVisible(semantic_available)
+        use_raw_diff = semantic_available and self.raw_diff_toggle.isChecked()
         self.raw_diff_toggle.setText(tr('Семантический diff') if use_raw_diff else tr('Исходный diff'))
         selection_text = (
             tr('Изменён: показаны строки двух сохранённых версий.') if state == 'CHANGED' else
             tr('Исходники совпадают по SHA-256. Ниже показан сохранённый файл выбранной версии.') if state == 'SAME' else
+            tr('Содержимое XML совпадает (различается только дата экспорта). Ниже показан файл выбранной версии.') if state == 'SAME_CONTENT' else
+            tr('Объект исключён профилем Compact (дубль тега из TagTable, графика или цикл) и не считается удалённым.') if state == 'EXCLUDED_BY_PROFILE' else
             tr('Файл имеется только в новой версии: показан доступный исходник.') if state == 'ADDED' else
             tr('Файл отсутствует в выбранной версии. Удаление не подтверждено.') if state == 'MISSING_UNKNOWN' else
             tr('Файл отсутствует в выбранной версии. Ниже показан исходник из предыдущей.')
@@ -695,6 +744,11 @@ class VersionComparison(QDialog):
             )
             if not self._after_complete:
                 selection_text += ' ' + tr('Новая выгрузка неполная. Отсутствие строки не подтверждает её удаления.')
+        elif tia_xml_diff and state == 'CHANGED':
+            selection_text = (
+                tr('Исходный текстовый diff двух сохранённых версий.') if use_raw_diff else
+                tr('Сравнение XML TIA Portal без служебной даты экспорта <Created>.')
+            )
         self.selection_state.setText(selection_text)
         available = [raw for raw in (row.get('before'), row.get('after')) if raw is not None]
         if not available:
@@ -705,7 +759,7 @@ class VersionComparison(QDialog):
 
         def read():
             from factory_desktop.services.text_pages import text_pages
-            if state == 'CHANGED' and len(available) == 2:
+            if (state == 'CHANGED' or (state == 'SAME_CONTENT' and use_raw_diff)) and len(available) == 2:
                 values = [
                     preview_raw(raw, MAX_SELECTED_BYTES, workspace=self.workspace, expanded=True)
                     for raw in (row['before'], row['after'])
@@ -718,6 +772,8 @@ class VersionComparison(QDialog):
                     result = semantic(
                         flex_member or starter_member, values[0]['text'], values[1]['text'], after_complete=self._after_complete,
                     )
+                elif tia_xml_diff and not use_raw_diff:
+                    result = tia_xml_semantic_diff(values[0]['text'], values[1]['text'])
                 else:
                     result = text_diff(values[0]['text'], values[1]['text']) or 'Текст совпадает; различаются байты или кодировка.'
                 return result, text_pages(result)

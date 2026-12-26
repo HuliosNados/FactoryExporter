@@ -199,6 +199,29 @@ def _classic_call_edges(refs):
     return result,tables
 
 
+_TIA_TELEMETRY_UNINDEXED = frozenset({
+    'events.jsonl', 'raw_audit.json', 'os_before.json', 'os_after.json',
+    'source_before.json', 'source_after.json', 'watchdog_cleanup.json',
+    'gaps.jsonl', 'errors.jsonl', 'request.json', 'worker_result.json',
+    'project_metadata.json', 'bulk_session_result.json', 'bulk_object_projection.json',
+    'xml_export_attempts.jsonl', 'input_source_copy.json', 'traversal_policy.json',
+    'portal_lifecycle.json', 'portal_ownership.json', 'guardian.json',
+    'api_contract.json', 'memory_samples.jsonl', 'own_job_processes.jsonl',
+})
+
+
+def _is_tia_telemetry_member(environment, ref):
+    if environment != 'TIA_PORTAL':
+        return False
+    member = ref.get('original_member') or ref.get('relative_path') or ''
+    name = Path(member).name.casefold()
+    if name in _TIA_TELEMETRY_UNINDEXED:
+        return True
+    # Portable manifests flatten payload names as `000007_events.jsonl`.
+    stripped = re.sub(r'^\d{6}_', '', Path(ref.get('relative_path') or '').name.casefold())
+    return stripped in _TIA_TELEMETRY_UNINDEXED
+
+
 def index_objects(catalog,selections,workspace):
     suffixes={'.vbs','.awl','.stl','.scl','.xml','.aml','.csv','.tsv','.json','.jsonl','.txt','.udt','.db'}
     for choice in selections:
@@ -213,11 +236,14 @@ def index_objects(catalog,selections,workspace):
         if not choice.get('version_id'):continue
         version=catalog.get_version(choice['version_id'])
         if version['project_pack_id']!=choice['project_pack_id']:raise ValueError('Версия принадлежит другому проекту.')
-        refs=list(resolve_payloads(catalog,version,workspace));edges,tables=_classic_call_edges(refs) if catalog.get_project(choice['project_pack_id'])['environment']=='STEP7_CLASSIC' else ({},{})
+        project_env=catalog.get_project(choice['project_pack_id']).get('environment')
+        refs=list(resolve_payloads(catalog,version,workspace));edges,tables=_classic_call_edges(refs) if project_env=='STEP7_CLASSIC' else ({},{})
         for ref in refs:
             from factory_desktop.workers.cancellation import check_cancelled
             check_cancelled()
-            if ref['relative_path']=='RECEIPT.json' or Path(ref['relative_path']).suffix.lower() not in suffixes:
+            if (ref['relative_path']=='RECEIPT.json'
+                    or Path(ref['relative_path']).suffix.lower() not in suffixes
+                    or _is_tia_telemetry_member(project_env, ref)):
                 _verify_unindexed(ref);continue
             data=tables.get(ref['relative_path'])
             if data is None:data=_index_bytes(ref)

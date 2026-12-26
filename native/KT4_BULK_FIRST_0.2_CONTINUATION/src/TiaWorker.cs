@@ -29,9 +29,17 @@ namespace KT4TiaLab
         static int MaxPerNavigator = Int32.MaxValue;
         static int TagBatchStartIndex;
         static bool SoftwareOnly;
+        static bool CompactProfile;
         static bool DeferPlcTagTables;
         static string SoftwareTopic = "ALL";
         static bool HadGaps, Fatal;
+        static readonly Stopwatch HeartbeatClock = Stopwatch.StartNew();
+        static long LastHeartbeatMs = -1000;
+        static readonly Dictionary<string, PropertyInfo> PropertyLookupCache = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+        static readonly Dictionary<string, int> ProfileExclusions = new Dictionary<string, int>(StringComparer.Ordinal);
+        static readonly HashSet<string> CompactExcludedNavigators = new HashSet<string>(StringComparer.Ordinal) {
+            "Graphics", "GraphicItems", "GraphicListFolder", "GraphicLists", "CycleFolder", "Cycles"
+        };
         static bool PortalStartAttempted, PortalConstructed, PortalDisposed;
         static bool DiagnosticEnabled;
         static Dictionary<string, object> Diagnostic;
@@ -849,9 +857,56 @@ namespace KT4TiaLab
                 }
             }
         }
+        static void RecordProfileExclusion(string key)
+        {
+            int current;
+            ProfileExclusions[key] = ProfileExclusions.TryGetValue(key, out current) ? current + 1 : 1;
+        }
+        static bool IsMicroPhase(string phase)
+        {
+            return phase == "PROPERTY_READ" || phase == "ATTRIBUTE_READ" || phase == "ATTRIBUTE_DISCOVERY"
+                || phase == "NAVIGATOR_DISCOVERY" || phase == "ENUMERATE" || phase == "ESSENTIAL_PROPERTY_READ"
+                || phase == "SKIP_TAG_BATCH_PREFIX" || phase == "CAMPAIGN_NAME_IDENTITY"
+                || phase == "CAMPAIGN_FIND_EXACT_NAME" || phase == "CAMPAIGN_RESOLVE_ROUTE"
+                || phase == "CAMPAIGN_ENUMERATE_IDENTITY";
+        }
+        static bool IsPlcTagTableObject(object obj)
+        {
+            if (obj == null) return false;
+            return NativeIs(obj, "Siemens.Engineering.SW.Tags.PlcTagTable")
+                || String.Equals(obj.GetType().FullName, "Siemens.Engineering.SW.Tags.PlcTagTable", StringComparison.Ordinal);
+        }
+        static bool IsHmiTagTableObject(object obj)
+        {
+            if (obj == null) return false;
+            return NativeIs(obj, "Siemens.Engineering.Hmi.Tag.TagTable")
+                || String.Equals(obj.GetType().FullName, "Siemens.Engineering.Hmi.Tag.TagTable", StringComparison.Ordinal);
+        }
+        static string CompactExcludedTypeCategory(object obj)
+        {
+            if (obj == null) return null;
+            string t = obj.GetType().FullName ?? "";
+            if (t.IndexOf("MultiLingualGraphic", StringComparison.Ordinal) >= 0) return "hmi_graphics";
+            if (t.EndsWith(".Cycle", StringComparison.Ordinal) || t.IndexOf(".Hmi.Cycle.", StringComparison.Ordinal) >= 0) return "hmi_cycles";
+            if (t.EndsWith(".GraphicList", StringComparison.Ordinal)) return "hmi_graphic_lists";
+            return null;
+        }
         static void Begin(string phase, string nativePath, Dictionary<string, object> record)
         {
-            Atomic("active_operation.json", D("operation_id", ++OperationNumber, "phase", phase,
+            int op = ++OperationNumber;
+            // High-frequency reflection/enumeration micro-phases only refresh the
+            // watchdog heartbeat at most every 250 ms and do not flood events.jsonl.
+            if (!DiagnosticEnabled && IsMicroPhase(phase))
+            {
+                long elapsed = HeartbeatClock.ElapsedMilliseconds;
+                if (elapsed - LastHeartbeatMs < 250) return;
+                LastHeartbeatMs = elapsed;
+                Atomic("active_operation.json", D("operation_id", op, "phase", phase,
+                    "native_path", nativePath, "started_utc", Now(), "object_record", record));
+                return;
+            }
+            LastHeartbeatMs = HeartbeatClock.ElapsedMilliseconds;
+            Atomic("active_operation.json", D("operation_id", op, "phase", phase,
                 "native_path", nativePath, "started_utc", Now(), "object_record", record));
             Append("events.jsonl", D("utc", Now(), "event", "OPERATION_START", "phase", phase, "native_path", nativePath));
         }
@@ -920,15 +975,28 @@ namespace KT4TiaLab
             foreach (Type i in target.GetType().GetInterfaces()) foreach (MethodInfo m in i.GetMethods()) if (m.Name == name) return true;
             return false;
         }
+        static PropertyInfo ResolveProperty(Type type, string name)
+        {
+            string key = type.FullName + "|" + name;
+            PropertyInfo p;
+            if (PropertyLookupCache.TryGetValue(key, out p)) return p;
+            p = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
+            if (p != null && p.GetIndexParameters().Length != 0) p = null;
+            if (p == null)
+            {
+                foreach (Type i in type.GetInterfaces())
+                {
+                    PropertyInfo ip = i.GetProperty(name);
+                    if (ip != null && ip.GetIndexParameters().Length == 0) { p = ip; break; }
+                }
+            }
+            PropertyLookupCache[key] = p;
+            return p;
+        }
         static object Property(object target, string name)
         {
-            var p = target.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
-            if (p != null && p.GetIndexParameters().Length == 0) return DiagnosticTrack(p.GetValue(target, null), "Property:" + target.GetType().FullName + "." + name);
-            foreach (Type i in target.GetType().GetInterfaces())
-            {
-                p = i.GetProperty(name);
-                if (p != null && p.GetIndexParameters().Length == 0) return DiagnosticTrack(p.GetValue(target, null), "Property:" + target.GetType().FullName + "." + name);
-            }
+            PropertyInfo p = ResolveProperty(target.GetType(), name);
+            if (p != null) return DiagnosticTrack(p.GetValue(target, null), "Property:" + target.GetType().FullName + "." + name);
             return null;
         }
         static Type FindType(string name)
@@ -1032,6 +1100,24 @@ namespace KT4TiaLab
                 }
                 return attributes;
             }
+            if (CompactProfile)
+            {
+                bool hardware = row["controller_or_hmi_id"] == null;
+                row["attribute_scope"] = hardware ? "COMPACT_HARDWARE_PROPERTIES" : "COMPACT_ESSENTIAL_PROPERTIES";
+                string[] list = hardware ? ImportantAttributes : EssentialAttributes;
+                foreach (string name in list)
+                {
+                    if (ResolveProperty(obj.GetType(), name) == null) continue;
+                    try
+                    {
+                        Begin("PROPERTY_READ", path + "/@" + name, row);
+                        object v = Property(obj, name);
+                        if (v != null) attributes[name] = Scalar(v, 0);
+                    }
+                    catch (Exception e) { Error(e, "PROPERTY_READ_FAILED", id, path + "/@" + name, "EXPORT_FAILED"); }
+                }
+                return attributes;
+            }
             var supported = new HashSet<string>();
             if (HasMethod(obj, "GetAttributeInfos"))
             {
@@ -1054,7 +1140,7 @@ namespace KT4TiaLab
             }
             foreach (string name in ImportantAttributes)
             {
-                if (supported.Contains(name)) continue;
+                if (supported.Contains(name) || ResolveProperty(obj.GetType(), name) == null) continue;
                 try
                 {
                     Begin("PROPERTY_READ", path + "/@" + name, row);
@@ -1085,6 +1171,17 @@ namespace KT4TiaLab
             row["know_how_protected"] = SoftwareOnly && (attrs == null || !attrs.ContainsKey("IsKnowHowProtected")) ? (object)null : protectedObject;
             if (SoftwareOnly) row["protection_observation"] = row["know_how_protected"] == null ? "UNKNOWN_FLAG_NOT_EXPOSED_AS_PUBLIC_PROPERTY" : "NATIVE_PUBLIC_PROPERTY";
             row["body_readability"] = protectedObject ? "PROTECTED_OR_ENCRYPTED_NOT_PROVEN_READABLE" : "NOT_SEMANTICALLY_VALIDATED";
+            if (CompactProfile)
+            {
+                string excludedCategory = CompactExcludedTypeCategory(obj);
+                if (excludedCategory != null)
+                {
+                    row["status"] = "EXCLUDED_BY_PROFILE";
+                    row["profile_exclusion"] = excludedCategory;
+                    RecordProfileExclusion(excludedCategory);
+                    return;
+                }
+            }
             if (SoftwareOnly && SoftwareTopic == "HMI_TAGS" && NativeIs(obj, "Siemens.Engineering.Hmi.Tag.TagTable"))
             {
                 row["native_export_deferred"] = "AGGREGATE_TABLE_EXPORT_DEFERRED_HMI_TAG_BATCH";
@@ -1217,6 +1314,8 @@ namespace KT4TiaLab
             row["language"] = attrs.ContainsKey("ProgrammingLanguage") ? attrs["ProgrammingLanguage"] : null;
             row["block_type"] = attrs.ContainsKey("BlockType") ? attrs["BlockType"] : (object)obj.GetType().Name;
             TryExport(obj, row);
+            if (CompactProfile && Text(row["status"]) == "EXPORTED" && (IsPlcTagTableObject(obj) || IsHmiTagTableObject(obj)))
+                row["children_covered_by_parent_export"] = true;
             Append("objects.jsonl", row); // parent record precedes child traversal; survives later timeout.
             if (role == "DEVICE_ITEM") DiscoverSoftware(obj, row, station, depth);
             if (role == "DEVICE_ITEM" && SoftwareOnly)
@@ -1280,7 +1379,7 @@ namespace KT4TiaLab
                 new [] { "TEXT_LISTS", "TextListFolder", "TextLists" }, new [] { "SCRIPTS", "VBScriptFolder", "ScriptFolder", "Scripts" },
                 new [] { "RECIPES", "RecipeFolder", "Recipes" }
             };
-            var compositions = CompositionNames(software, owner, path);
+            var compositions = CompositionNames(software, owner, path, false);
             foreach (string[] topic in topics)
             {
                 bool available = false;
@@ -1291,17 +1390,18 @@ namespace KT4TiaLab
                 if (!available) Gap("UNSUPPORTED", "HMI_TOPIC_NOT_EXPOSED:" + topic[0], owner, path, "No navigator in this runtime/device family");
             }
         }
-        static HashSet<string> CompositionNames(object obj, string id, string path)
+        static HashSet<string> CompositionNames(object obj, string id, string path, bool fastReflection)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
-            if (SoftwareOnly)
+            if (SoftwareOnly || fastReflection)
             {
                 var types = new List<Type> { obj.GetType() };
                 types.AddRange(obj.GetType().GetInterfaces());
                 foreach (Type type in types) foreach (PropertyInfo property in type.GetProperties())
                     if (Navigation.Contains(property.Name) && property.GetIndexParameters().Length == 0) names.Add(property.Name);
-                Gap("UNSUPPORTED", "COMPOSITION_DISCOVERY_DEFERRED_SOFTWARE_BATCH", id, path,
-                    "Public/interface property metadata only; undiscovered native compositions remain unknown");
+                if (SoftwareOnly)
+                    Gap("UNSUPPORTED", "COMPOSITION_DISCOVERY_DEFERRED_SOFTWARE_BATCH", id, path,
+                        "Public/interface property metadata only; undiscovered native compositions remain unknown");
                 return names;
             }
             if (!HasMethod(obj, "GetCompositionInfos")) return names;
@@ -1337,11 +1437,25 @@ namespace KT4TiaLab
         static void Traverse(object obj, Dictionary<string, object> row, string station, string owner, string program, int depth)
         {
             string path = Text(row["native_path"]), id = Text(row["object_id"]);
-            var names = CompositionNames(obj, id, path);
+            bool fastReflection = CompactProfile && owner != null && Text(row["role"]) != "PROGRAM_INSTANCE";
+            var names = CompositionNames(obj, id, path, fastReflection);
             foreach (PropertyInfo p in obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
                 if (Navigation.Contains(p.Name) && p.GetIndexParameters().Length == 0) names.Add(p.Name);
             foreach (string name in OrderedNavigation(names))
             {
+                if (CompactProfile)
+                {
+                    if (CompactExcludedNavigators.Contains(name))
+                    {
+                        RecordProfileExclusion("navigator:" + name);
+                        continue;
+                    }
+                    if (name == "Tags" && row.ContainsKey("children_covered_by_parent_export") && (bool)row["children_covered_by_parent_export"])
+                    {
+                        RecordProfileExclusion(IsHmiTagTableObject(obj) ? "hmi_tag_tables_skip_child_tags" : "plc_tag_tables_skip_child_tags");
+                        continue;
+                    }
+                }
                 if (SoftwareOnly && owner == null && name == "Items" && names.Contains("DeviceItems"))
                 {
                     Gap("UNSUPPORTED", "HARDWARE_ITEMS_DEFERRED_PREFER_DEVICEITEMS", id, path + "/Items",
@@ -2120,6 +2234,9 @@ namespace KT4TiaLab
         {
             string scope = R("traversal_scope") ?? "FULL";
             string topic = R("software_topic") ?? "ALL";
+            string profile = R("export_profile") ?? "FULL";
+            if (profile != "FULL" && profile != "COMPACT") throw new InvalidOperationException("INVALID_EXPORT_PROFILE");
+            CompactProfile = profile == "COMPACT";
             if (scope != "FULL" && scope != "SOFTWARE") throw new InvalidOperationException("INVALID_TRAVERSAL_SCOPE");
             if (topic != "ALL" && !TopicNavigation.ContainsKey(topic)) throw new InvalidOperationException("INVALID_SOFTWARE_TOPIC");
             if (scope == "FULL" && topic != "ALL") throw new InvalidOperationException("SOFTWARE_TOPIC_REQUIRES_SOFTWARE_SCOPE");
@@ -2244,7 +2361,8 @@ namespace KT4TiaLab
                         ((ICollection)Diagnostic["tasks"]).Count > 40) throw new InvalidOperationException("DIAGNOSTIC_SCOPE_INVALID");
                 }
                 Atomic("traversal_policy.json", D("scope", SoftwareOnly ? "SOFTWARE" : "FULL", "software_topic", SoftwareTopic,
-                    "max_objects_per_navigator", MaxPerNavigator, "attribute_scope", SoftwareOnly ? "HARDWARE_DEFERRED_FOR_PLC_AND_HMI_SOFTWARE_DEFERRED_ROOT_HMI_PLC_BLOCKS_ESSENTIAL_PLC_TAG_CONTENT" : "NATIVE_ATTRIBUTE_DISCOVERY",
+                    "export_profile", CompactProfile ? "COMPACT" : "FULL",
+                    "max_objects_per_navigator", MaxPerNavigator, "attribute_scope", SoftwareOnly ? "HARDWARE_DEFERRED_FOR_PLC_AND_HMI_SOFTWARE_DEFERRED_ROOT_HMI_PLC_BLOCKS_ESSENTIAL_PLC_TAG_CONTENT" : CompactProfile ? "COMPACT_ESSENTIAL_PROPERTIES" : "NATIVE_ATTRIBUTE_DISCOVERY",
                     "hardware_order", SoftwareOnly ? "BREADTH_FIRST_OWNER_DISCOVERY" : "DEPTH_FIRST",
                     "hmi_export_options_policy", SoftwareOnly ? "NONE_WITH_DEFAULT_VALUES_DEFERRED" : "WITH_DEFAULTS_WHEN_EXPOSED",
                     "defer_plc_tag_tables", DeferPlcTagTables,
@@ -2359,7 +2477,9 @@ namespace KT4TiaLab
                 Atomic("worker_result.json", D("run_state", Fatal ? "FAILED" : HadGaps ? "COMPLETED_WITH_GAPS" : "COMPLETED",
                     "status", finalStatus, "native_objects", ObjectCount, "controller_count", PlcCount, "hmi_count", HmiCount,
                     "finished_utc", Now(), "version_isolated", true, "source_writes", 0,
-                    "project_save_calls", 0, "project_compile_calls", 0, "download_calls", 0));
+                    "project_save_calls", 0, "project_compile_calls", 0, "download_calls", 0,
+                    "export_profile", CompactProfile ? "COMPACT" : "FULL",
+                    "profile_exclusions", new Dictionary<string, int>(ProfileExclusions)));
             }
             return Fatal ? 2 : 0;
         }

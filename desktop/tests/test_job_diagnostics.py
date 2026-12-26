@@ -187,3 +187,84 @@ class JobDiagnosticsTests(unittest.TestCase):
                 calls_before = len(win.prompt_calls)
                 win._check_live_low_memory(True)
                 self.assertEqual(len(win.prompt_calls), calls_before)
+
+    def test_low_memory_remember_checkbox_and_settings_policy_control_behavior(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from coordinator.settings import load_settings, set_low_memory_policy
+        from factory_desktop.ui.jobs_v01 import JobsMixin, LOW_MEMORY_WARN_BYTES
+
+        class RememberDummy(JobsMixin):
+            def __init__(self, workspace):
+                self.workspace = workspace
+                self._progress_snapshot = {'managed': True}
+                self._low_memory_warned_live = False
+                self._last_low_memory_remember = False
+                self.paused = False
+                self.synced = []
+                self.logs = []
+                self.prompt_calls = []
+                self.answer = True
+                self.remember_answer = False
+            def log(self, text): self.logs.append(text)
+            def pause_operator_queue(self): self.paused = True
+            def _sync_low_memory_policy_ui(self, policy): self.synced.append(policy)
+            def _ask_low_memory_dialog(self, title, text, continue_label, cancel_label):
+                self.prompt_calls.append((title, text))
+                self._last_low_memory_remember = self.remember_answer
+                return self.answer
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            win = RememberDummy(ws)
+            self.assertEqual(load_settings(ws).low_memory_policy, 'ask')
+            with self.assertRaisesRegex(ValueError, 'LOW_MEMORY_POLICY_INVALID'):
+                set_low_memory_policy(ws, 'bogus')
+
+            # Checking "Remember" + Continue saves low_memory_policy='continue' & skips future prompts.
+            win.answer = True
+            win.remember_answer = True
+            with patch('factory_desktop.ui.jobs_v01._read_system_ram', return_value=(700 * 1024 ** 2, 7 * 1024 ** 3)):
+                win._check_live_low_memory(True)
+                self.assertEqual(len(win.prompt_calls), 1)
+                self.assertEqual(load_settings(ws).low_memory_policy, 'continue')
+                self.assertTrue(load_settings(ws).allow_low_memory)
+                self.assertEqual(win.synced, ['continue'])
+
+                # Subsequent start & live checks never prompt again under 'continue'.
+                self.assertTrue(win._confirm_low_memory_for_start(has_classic=True))
+                win._low_memory_warned_live = False
+                win._check_live_low_memory(True)
+                self.assertEqual(len(win.prompt_calls), 1)
+                self.assertFalse(win.paused)
+
+            # Policy 'pause' auto-cancels start and auto-pauses live export without prompting.
+            set_low_memory_policy(ws, 'pause')
+            self.assertEqual(load_settings(ws).low_memory_policy, 'pause')
+            self.assertFalse(load_settings(ws).allow_low_memory)
+            with patch('factory_desktop.ui.jobs_v01._read_system_ram', return_value=(700 * 1024 ** 2, 7 * 1024 ** 3)):
+                self.assertFalse(win._confirm_low_memory_for_start(has_classic=False))
+                win._low_memory_warned_live = False
+                win._check_live_low_memory(True)
+                self.assertTrue(win.paused)
+                self.assertEqual(len(win.prompt_calls), 1)
+
+            # MainWindow Settings combobox initializes from workspace and persists changes.
+            os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+            import qt_cleanup  # noqa: F401
+            from PySide6.QtWidgets import QApplication
+            from factory_desktop.ui.window import MainWindow
+            app = QApplication.instance() or QApplication([])
+            with patch('factory_desktop.ui.window.APP_ROOT', ws / 'app'):
+                mw = MainWindow(ws, auto_load=False)
+            self.addCleanup(mw.close)
+            self.assertEqual(mw.low_memory_policy_combo.currentData(), 'pause')
+            mw.low_memory_policy_combo.setCurrentIndex(mw.low_memory_policy_combo.findData('continue'))
+            app.processEvents()
+            self.assertEqual(load_settings(ws).low_memory_policy, 'continue')
+            self.assertTrue(load_settings(ws).allow_low_memory)
+            mw.low_memory_policy_combo.setCurrentIndex(mw.low_memory_policy_combo.findData('ask'))
+            app.processEvents()
+            self.assertEqual(load_settings(ws).low_memory_policy, 'ask')

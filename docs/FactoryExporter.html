@@ -605,7 +605,7 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
-              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">v0.6.0 · GitHub</a></span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">v0.6.1 · GitHub</a></span>
               <span data-i18n="hero.langs">RU · EN · DE · 中文 · ES</span>
               <time datetime="2026-12-26" data-i18n="hero.date">26 декабря 2026</time>
             </div>
@@ -1216,15 +1216,26 @@ p1082,0,1500,rpm</pre>
               <p class="answer" data-i18n="rm.m11a">Переключатель языка в один клик обновляет интерфейс и терминологию ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP). При проверке ZIP-архива карточки цветом различают новый проект, совпадение, совпадение по имени и конфликт ID во всех темах. Синтетический учебный архив DemoLine_01 позволяет попробовать все режимы без установленного софта Siemens.</p>
             </details>
           </li>
-          <li class="milestone today" data-stage="done" id="current">
+          <li class="milestone" data-stage="done">
             <details>
               <summary>
-                <span class="date" data-i18n-html="rm.m12d">26 декабря 2026 <b>Текущее состояние</b></span>
+                <span class="date" data-i18n="rm.m12d">26 декабря 2026</span>
                 <span data-i18n="rm.m12t">Открытый релиз v0.6.0 на GitHub</span>
                 <span class="summary" data-i18n="rm.m12s">Опубликован чистый открытый репозиторий под лицензией MIT, портативная сборка Windows без Python, учебный архив DemoLine_01 и интерактивная презентация на GitHub Pages.</span>
                 <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
               </summary>
-              <p class="answer" data-i18n-html="rm.m12a">Исходники без приватной истории доступны в <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">репозитории GitHub</a>, а готовый архив <code>FactoryExporter-v0.6.0-win64-portable.zip</code>, учебный пакет <code>DemoLine_01_PortablePack.zip</code> и контрольные суммы <code>SHA256SUMS.txt</code> — на странице <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">GitHub Releases v0.6.0</a>. Для баг-репортов и идей открыты GitHub Issues и Discussions.</p>
+              <p class="answer" data-i18n-html="rm.m12a">Исходники без приватной истории доступны в <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">репозитории GitHub</a>, а портативная сборка, учебный пакет <code>DemoLine_01_PortablePack.zip</code> и контрольные суммы <code>SHA256SUMS.txt</code> — на странице <a href="https://github.com/HuliosNados/FactoryExporter/releases" target="_blank" rel="noopener">GitHub Releases</a>. Для баг-репортов и идей открыты GitHub Issues и Discussions.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date" data-i18n-html="rm.m13d">26 декабря 2026 <b>Текущее состояние</b></span>
+                <span data-i18n="rm.m13t">v0.6.1 — Быстрая выгрузка TIA Portal (Compact), VBScript HMI и слияние Project Pack</span>
+                <span class="summary" data-i18n="rm.m13s">Инженерный профиль TIA Portal (в 5,6× быстрее и на 64 % компактнее без потерь), подсветка VBScript и списки текстов HMI, сравнение Full ↔ Compact, объединение Project Pack и правило при нехватке ОЗУ.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n-html="rm.m13a">В профиле «TIA: Инженерная» (Compact) пропускаются дублирующиеся дочерние теги при выгруженной таблице тегов, графика и циклы — на реальном HMI-проекте TIA V15.1 время воркера сократилось с 15 мин до 2 мин 43 с, файлов стало на 93 % меньше при 100 % совпадении инженерных XML и тегов. Добавлены ветки «Скрипты (VBScript)» с подсветкой синтаксиса и «Списки текстов», сравнение версий <code>Full ↔ Compact</code> без ложных удалений, слияние Project Pack одной среды и настройка поведения при свободной ОЗУ &lt; 1 ГБ. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Скачать v0.6.1 на GitHub</a>.</p>
             </details>
           </li>
         </ol>
@@ -1233,7 +1244,7 @@ p1082,0,1500,rpm</pre>
             <h3 id="plans-title" data-i18n="plans.title">Направления развития</h3>
             <span class="proposed" data-i18n="plans.badge">На обсуждении</span>
           </div>
-          <p class="plans-note" data-i18n="plans.note">Пять предложений для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
+          <p class="plans-note" data-i18n="plans.note">Четыре предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
           <div class="directions">
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
@@ -1246,12 +1257,6 @@ p1082,0,1500,rpm</pre>
               <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
               <b data-i18n="plans.p3t">Резервные копии ПЛК</b>
               <span data-i18n="plans.p3d">Получать копии с контроллеров, вести историю версий и задавать правила хранения.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-tia" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#meter"/></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
-              <b data-i18n="plans.p4t">Оптимизация TIA Portal</b>
-              <span data-i18n="plans.p4d">Измерить, на что уходят время и место, и дать инженеру выбор состава выгрузки.</span>
             </button>
             <button type="button" class="direction" data-dialog="plan-reliability" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#settings"/></svg>
@@ -1304,7 +1309,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
-      <p data-i18n-html="footer.meta">Windows · v0.6.0 · RU / EN / DE / 中文 / ES · 26 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <p data-i18n-html="footer.meta">Windows · v0.6.1 · RU / EN / DE / 中文 / ES · 26 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span data-i18n="footer.top">Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </footer>
@@ -1379,15 +1384,14 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно будет перейти к объекту привода.</p>
   </template>
   <template id="latest">
-    <p class="eyebrow">26 декабря 2026 · v0.6.0</p>
+    <p class="eyebrow">26 декабря 2026 · v0.6.1</p>
     <h2>Что нового</h2>
-    <p><b>Открытый релиз v0.6.0 на GitHub.</b> Опубликованы чистый исходный код (MIT), готовый портативный архив для Windows без установки Python, учебный пакет DemoLine_01 и интерактивное демо на GitHub Pages.</p>
-    <p><b>5 языков интерфейса (RU / EN / DE / 中文 / ES).</b> Автоопределение языка системы, переключатель в боковой панели и в настройках, локализованные вкладки ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP) и единые отраслевые термины.</p>
-    <p><b>WinCC flexible 2008.</b> Выгрузка автономных .hmi и панелей HmiEs в .s7p через изолированную копию SQL, просмотр экранов, тегов, аварий и VBS, сравнение по GUID, поиск и MCP. Исправления и приёмка Windows GUI завершены.</p>
-    <p><b>Схемы LAD и FBD в STEP 7 Classic.</b> Офлайн-разбор AWL/STL и векторная лента сетей со сворачиванием, фильтром, масштабированием и автоопределением кодировки комментариев.</p>
-    <p><b>Мастер переноса ZIP (UX 07.9).</b> Цветовые метки категорий импорта (новый проект, совпадение, совпало имя, конфликт ID) и компактные шапки во всех темах.</p>
+    <p><b>Быстрая инженерная выгрузка TIA Portal (Compact / Full).</b> Переключатель «TIA: Инженерная» (по умолчанию) пропускает дубли дочерних тегов при выгруженной таблице тегов, графику и циклы: на реальном HMI-проекте V15.1 ускорение 5,6×, файлов меньше на 93 %, объём меньше на 64 % при 100 % совпадении инженерных XML и тегов.</p>
+    <p><b>Скрипты VBScript и списки текстов HMI.</b> В дереве RAW для TIA Portal выделены ветки «Скрипты (VBScript)» с подсветкой синтаксиса WinCC API и «Списки текстов» с табличным просмотром.</p>
+    <p><b>Слияние Project Pack и сравнение Full ↔ Compact.</b> Версии Full и Compact объединяются в один Project Pack (автоматически и вручную через меню «Объединить с другим Project Pack…» без копирования RAW), а сравнение не даёт ложных удалений и игнорирует штамп &lt;Created&gt;.</p>
+    <p><b>Контроль памяти и чистые имена.</b> В окне нехватки ОЗУ добавлен флажок «Запомнить и больше не спрашивать» + выбор правила в настройках; из имён локальных TIA-проектов убран лишний префикс «Локальный проект · ».</p>
     <div class="row dialog-actions">
-      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">Скачать v0.6.0 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Скачать v0.6.1 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
       <a class="action" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </template>
@@ -1555,13 +1559,17 @@ p1082,0,1500,rpm</pre>
       'rm.m11t': '5 UI languages & ZIP transfer polish',
       'rm.m11s': 'Shipped 5 built-in UI languages (RU / EN / DE / 中文 / ES) with OS auto-detection and Siemens IEC terminology, UX 07.9 color-coded ZIP transfer, and a synthetic demo pack.',
       'rm.m11a': 'One-click language switching updates the UI and PLC tab labels (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD). ZIP inspection color-codes New, Same Project, Duplicate, Name Match, and ID Conflict across all themes, and DemoLine_01_PortablePack.zip lets anyone try every feature without Siemens installed.',
-      'rm.m12d': 'Dec 26, 2026 <b>Current release</b>',
+      'rm.m12d': 'Dec 26, 2026',
       'rm.m12t': 'Open-source v0.6.0 release on GitHub',
       'rm.m12s': 'Published clean MIT-licensed source code, a standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this interactive overview on GitHub Pages.',
-      'rm.m12a': 'Clean source code is live in the <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub repository</a>, while <code>FactoryExporter-v0.6.0-win64-portable.zip</code>, <code>DemoLine_01_PortablePack.zip</code>, and <code>SHA256SUMS.txt</code> are available on <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">GitHub Releases v0.6.0</a>. Feedback and ideas are welcome via GitHub Issues and Discussions.',
+      'rm.m12a': 'Clean source code is live in the <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub repository</a>, while portable Windows archives, <code>DemoLine_01_PortablePack.zip</code>, and <code>SHA256SUMS.txt</code> are published on <a href="https://github.com/HuliosNados/FactoryExporter/releases" target="_blank" rel="noopener">GitHub Releases</a>. Feedback and ideas are welcome via GitHub Issues and Discussions.',
+      'rm.m13d': 'Dec 26, 2026 <b>Current release</b>',
+      'rm.m13t': 'v0.6.1 — Fast TIA Portal Compact export, HMI VBScript viewer & Project Pack merge',
+      'rm.m13s': 'Engineering Compact profile for TIA Portal (5.6× faster, 64% smaller with zero engineering data loss), VBScript syntax highlighting & TextLists, Full ↔ Compact diff, Project Pack merging, and low-RAM policy.',
+      'rm.m13a': 'In TIA Compact mode, redundant per-tag exports are skipped when their parent TagTable succeeds alongside raster graphics and cycles — cutting real V15.1 HMI export time from 15 min to 2m 43s (−93% files, 100% identical engineering XMLs &amp; tags). Also adds syntax-highlighted HMI VBScript &amp; TextLists, profile-aware <code>Full ↔ Compact</code> diffing, same-environment Project Pack merging, and a configurable low-RAM policy. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub</a>.',
       'plans.title': 'Future directions',
       'plans.badge': 'Under discussion',
-      'plans.note': 'Five proposals for upcoming releases. Priority and timing remain open to community feedback on GitHub.',
+      'plans.note': 'Four proposals for upcoming releases. Priority and timing remain open to community feedback on GitHub.',
       'plans.p1t': 'WinCC Classic / V7 integration',
       'plans.p1d': 'Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.',
       'plans.p3t': 'PLC backup archive',
@@ -1584,7 +1592,7 @@ p1082,0,1500,rpm</pre>
       'faq.a4': 'Attach PDF schematics to any project or system; scanned PDFs support optional manual OCR via Tesseract. Transfer (ZIP) packages selected RAW versions and PDF revisions with SHA-256 verification. Search indexes live separately and can be rebuilt after import.',
       'faq.q5': 'How do Search Index, AI chat export, and MCP fit together?',
       'faq.a5': 'The Search Index is a local SQLite FTS5 snapshot of selected RAW versions and PDFs. From it you can export structured Markdown files for AI chat or connect an MCP client to read objects with source citations. The MCP server is strictly read-only.',
-      'footer.meta': 'Windows · v0.6.0 · RU / EN / DE / 中文 / ES · December 26, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a>',
+      'footer.meta': 'Windows · v0.6.1 · RU / EN / DE / 中文 / ES · December 26, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a>',
       'footer.top': 'Back to top',
       'dlg.close': 'Close',
     };
@@ -1599,7 +1607,7 @@ p1082,0,1500,rpm</pre>
       'plan-tia': '<p class="eyebrow">Proposed · TIA Portal</p><h2>TIA Portal export profiles</h2><p>Benchmark export time, file count, and disk size per object category to identify what RAW browsing, diffing, search, and AI export actually need.</p><p>Offer Full and Compact profiles while recording engineer-excluded groups separately from failed objects in the receipt.</p><p class="example"><b>Measuring the gain</b>Compare both profiles on identical projects to quantify time and storage savings without sacrificing offline usability.</p>',
       'plan-reliability': '<p class="eyebrow">Proposed · Export Queue</p><h2>Export resilience</h2><p>Pair common adapter failures with one-click recovery actions inside the Export Queue — extending timeouts, switching temp folders, or retrying a single stage — and save working presets per project.</p><p>Let engineers tune deferred SHA-256 re-verification and source freshness checks while keeping original project protection mandatory.</p><p class="example"><b>Example outcome</b>Export saved. Two objects unavailable. Secondary SHA-256 check deferred. Source freshness skipped.</p>',
       'plan-signal': '<p class="eyebrow">Proposed · Engineering Library</p><h2>Cross-system signal tracing</h2><p>Link matching objects across projects inside a System Pack so every hop opens the exact source file, block version, or PDF schematic page.</p><p>Hardware addresses and explicit references confirm links automatically, while name-only matches are clearly separated for engineer review.</p><p class="example"><b>Example trace</b>PDF schematic → PLC input → symbol → program block → HMI tag → drive parameter.</p>',
-      latest: '<p class="eyebrow">December 26, 2026 · v0.6.0</p><h2>What’s new</h2><p><b>Open-source v0.6.0 release on GitHub.</b> Clean MIT source code, standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this live GitHub Pages presentation are now published.</p><p><b>5 UI languages (RU / EN / DE / 中文 / ES).</b> OS locale auto-detection, one-click switcher in the sidebar and settings, localized IEC PLC tabs (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD), and unified industrial terminology.</p><p><b>WinCC flexible 2008.</b> Export standalone .hmi and integrated HmiEs panels via isolated read-only SQL Server copies with screen layouts, tags, alarms, decoded VBS, GUID diff, Search Index, and MCP.</p><p><b>STEP 7 Classic LAD &amp; FBD diagrams.</b> Offline STL/AWL network parser and continuous vector diagram stream with collapse, filter, zoom, and CP1251/CP1252 comment decoding.</p><p><b>ZIP Transfer polish (UX 07.9).</b> Color-coded import conflict badges (New, Same Project, Duplicate, Name Match, ID Conflict) and compact wizard headers across all themes.</p><div class="row dialog-actions"><a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.0" target="_blank" rel="noopener">Download v0.6.0 on GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a><a class="action" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a></div>',
+      latest: '<p class="eyebrow">December 26, 2026 · v0.6.1</p><h2>What’s new</h2><p><b>Fast TIA Portal Compact / Full profiles.</b> Default “TIA: Engineering” (Compact) skips redundant child tag exports when parent TagTables succeed plus graphics &amp; cycles — 5.6× faster, 93% fewer files, and 64% smaller on real V15.1 HMI projects with 100% identical engineering XMLs &amp; tags.</p><p><b>HMI VBScript &amp; TextLists viewer.</b> Dedicated “Scripts (VBScript)” tree branch with WinCC API syntax highlighting and tabular “Text Lists” view.</p><p><b>Project Pack merge &amp; Full ↔ Compact diff.</b> Automatic and manual same-environment Project Pack merging (without touching RAW bytes on disk) plus profile-aware version comparison ignoring &lt;Created&gt; timestamp noise.</p><p><b>Low-RAM policy &amp; cleaner project names.</b> “Remember and don’t ask again” checkbox + Settings policy for &lt;1 GB free RAM, and removed redundant local placeholder prefixes on TIA projects.</p><div class="row dialog-actions"><a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a><a class="action" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a></div>',
     };
 
     const RU_CACHE = {

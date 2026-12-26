@@ -347,10 +347,12 @@ class TiaV17Adapter:
             atomic_json(job / 'SOURCE_BEFORE.json', before)
             if stop_requested():
                 raise StopRequested('TIA_V17_STOP_BEFORE_LAUNCH')
+            export_profile = 'COMPACT' if source_doc.get('tia_mode') == 'compact' else 'FULL'
             payload = {'workspace_root':str(root), 'descriptor_id': entry['descriptor_id'], 'descriptor_sha256': entry['sha256'],
                        **direct_open_payload(source), 'kind': 'PROJECT',
                        'traversal_scope': 'SOFTWARE' if topic and topic!='HARDWARE_CAX' else 'FULL',
                        'software_topic': topic if topic and topic!='HARDWARE_CAX' else 'ALL',
+                       'export_profile': export_profile,
                        'expected_version': generation, 'portal_generation': generation, 'api_id': 'local-v'+generation+'-direct',
                        'engineering_dll_path': engineering['path'], 'engineering_dll_sha256': engineering['sha256'],
                        'assembly_version': API_ASSEMBLIES[generation], 'hmi_dll_path': hmi['path'],
@@ -484,6 +486,8 @@ class TiaV17Adapter:
                                             or worker_result['run_state'] != 'COMPLETED'),
                 'classified': {'total': evidence['object_count'], 'succeeded': len(verified),
                                'statuses': evidence['status_counts'], 'gaps': gaps, 'errors': evidence['errors_by_code'],
+                               'export_profile': (worker_result or {}).get('export_profile') or ('COMPACT' if request['source'].get('tia_mode') == 'compact' else 'FULL'),
+                               'profile_exclusions': dict((worker_result or {}).get('profile_exclusions') or {}),
                                'timeout_continuation': continuation}}
 
     def audit(self, result, request):
@@ -544,8 +548,10 @@ class TiaV17Adapter:
                 path = request['source']['path']
                 native_project = report_member('project_metadata.json')
                 payload = report_member('request.json')
+                expected_profile = 'COMPACT' if request['source'].get('tia_mode') == 'compact' else 'FULL'
                 if (not direct_path_matches(path, payload, native_project.get('native_project_path') or '')
                         or payload.get('portal_generation') != generation
+                        or payload.get('export_profile', 'FULL') != expected_profile
                         or native_project.get('assembly_version') != API_ASSEMBLIES[generation]
                         or 'copy_path' in payload or native_project.get('source_opened') is not True
                         or native_project.get('copy_opened') is not False
