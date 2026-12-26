@@ -1,0 +1,59 @@
+__pycache__/
+*.py[cod]
+desktop/storage/
+.test_results/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated output
+build/
+dist/
+*.spec
+*.log
+*.tmp
+.test_results/
+
+# Factory Exporter data
+desktop/storage/
+RAW/
+FE-Out/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Archives and private data
+*.zip
+!samples/DemoLine_01_PortablePack.zip
+*.7z
+*.rar
+*.bak
+*.db
+*.s7p
+*.ap*
+
+# Local settings
+.env
+.env.*
+!.env.example
+/native/KT4_BULK_FIRST_0.2_CONTINUATION/reports/final/OS_ACTIONS_CAMPAIGN_RECEIPT_JOURNAL_SNAPSHOT.jsonl
+*.exe
+*.jsonl
+*.receipt.json
+**/bin/BUILD_RESULT.json
+*.sqlite-journal
+.agent_tmp/
+
+# Local engineering evidence and machine-specific authorization
+**/accepted_baselines/
+**/reports/
+**/AUTH/
+/config/settings.json

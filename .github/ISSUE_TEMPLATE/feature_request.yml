@@ -1,0 +1,24 @@
+name: Feature Request / Предложение идеи
+description: Suggest support for a new Siemens format, viewer improvement, or workflow feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Engineering problem / Какую задачу инженера это решает?
+      description: Describe the real-world automation workflow or pain point.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / Как это должно работать?
+      description: Describe the UI, output format, or integration you envision.
+    validations:
+      required: true
+  - type: input
+    id: environments
+    attributes:
+      label: Relevant Siemens tools / Какие среды Siemens затронуты?
+      placeholder: "e.g. STEP 7 Classic, TIA Portal V18, WinCC V7, SINAMICS STARTER"

@@ -1,0 +1,19 @@
+{
+  "version": "0.9.5.1",
+  "channel": "QUERY_ISOLATION_FIELD_FIX",
+  "compatible_state_from": "0.6.3.3+",
+  "payload_storage": "canonical assets unchanged; immutable content-addressed Machine Pack evidence",
+  "handoff": "automatic after completed run",
+  "step7_diagnostic": "v0.2 batch live probe fixed for Windows PowerShell 5.1",
+  "step7_incremental": "stable cache-first bulk + isolated individual recovery; deterministic protected/manual exceptions are classified and not retried forever",
+  "step7_completion_marker": "a hash-validated current-run identity snapshot is the success boundary; post-commit COM teardown may be force-terminated after grace without discarding committed evidence",
+  "machine_pack": "Independent source/identity coverage; PLC evidence plus normalized HMI/electrical/drives/runtime/service imports",
+  "step7_identity": "KT2 frozen field baseline: 60 discovered, 55 current COM-visible complete, 5 explicitly classified non-current copies, 14,451 blocks, 0 scope unknown",
+  "physical_asset_identity": "KT3.5 query isolation: reader validates exact authoritative asset_uuid across asset.json, manifest physical identity, immutable index hash, SQLite metadata and project set before serving evidence.",
+  "machine_pack_schema": 4,
+  "machine_pack_builder": "machine-pack-v3.3",
+  "validation_status": "OFFLINE_VALIDATED_KT3_5_WINDOWS_FIELD_RETEST_REQUIRED",
+  "run_protocol": 4,
+  "scope": "KT3.5 reader/query hard scope: exact authoritative asset_uuid only; aliases resolve to a UUID but never own/query data. Cross-asset evidence, swapped indexes, manifest UUID mismatches and project-set mismatches fail closed. WorkspaceRoot remains Exporter_Folder; KT2 extraction is unchanged.",
+  "machine_pack_reader": "machine-pack-query-v1.1 physical-asset-query-scope-v1"
+}

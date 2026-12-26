@@ -1,0 +1,7 @@
+{
+  "STEP7_CLASSIC": "STEP7_FAST_R13_STABLE_CLASSIFIED",
+  "TIA_OPENNESS": "TIA_OPENNESS_R5_PRE17_DIRECT",
+  "WINCC_FLEXIBLE": "WINCC_FLEX_R1",
+  "GENERIC": "GENERIC_R1",
+  "note": "v0.8.0 keeps STEP7_FAST_R13_STABLE_CLASSIFIED unchanged for resume compatibility. New actual STEP7 exports add controller/program-instance identity; Machine Packs are derived offline."
+}

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Interactive Demo & Product Roadmap / Интерактивное демо и карта развития
+    url: https://huliosnados.github.io/FactoryExporter/
+    about: Open the interactive browser overview, drive passport/diff demo, and roadmap.
+  - name: Portability & Environment Setup Guide (RU)
+    url: https://github.com/HuliosNados/FactoryExporter/blob/main/docs/PORTABILITY_RU.md
+    about: Check Siemens environment requirements, workspace isolation, and troubleshooting.

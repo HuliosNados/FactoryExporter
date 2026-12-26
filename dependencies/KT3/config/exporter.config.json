@@ -1,0 +1,41 @@
+{
+  "enable_builtin_tia_openness": true,
+  "tia_openness_command": "",
+  "wincc_flexible_command": "",
+  "snapshot_wincc_hmi": false,
+  "night_defaults": {
+    "step7_timeout_minutes": 20,
+    "tia_timeout_minutes": 20,
+    "wincc_timeout_minutes": 10,
+    "retry_unchanged_incomplete": false,
+    "run_limit_minutes": 0
+  },
+  "notes": {
+    "enable_builtin_tia_openness": "Use built-in version-aware TIA Openness exporter for .ap13..ap20 when matching PublicAPI is installed.",
+    "tia_openness_command": "Optional override command template. Use {PROJECT} and {OUT}. Non-empty overrides the built-in TIA adapter.",
+    "wincc_flexible_command": "Optional HmiES/ImExport wrapper command template. Empty = raw .hmi snapshot + TODO.",
+    "night_defaults": "Command-line values are authoritative. START_NIGHTLY uses built-in defaults; state/resume remains enabled.",
+    "snapshot_wincc_hmi": "Default false in v0.6.3 to avoid duplicating dozens of .hmi binaries during an unattended night. Set true only if you want raw copies.",
+    "run_limit_minutes": "0 = unlimited. tools\\cmd\\START_1H_TEST.cmd and START_2H_TEST.cmd pass 60/120 on command line. State/resume is always enabled.",
+    "enable_step7_diagnostic": "When STEP7 COM inventory is ready, run one batch evidence-only diagnostic for projects missing from that inventory. Requires Python 3.9+; failure falls back safely.",
+    "step7_diagnostic_timeout_seconds": "5..120 seconds passed to the diagnostic worker. The nightly supervisor adds an outer watchdog.",
+    "step7_incremental_content_cache": "v0.7.0.1: canonical LastExportPath reuse; semantic ContentId is based on Siemens export evidence rather than raw DBF/MDX housekeeping files.",
+    "step7_incremental_export": "v0.7.0.1: production flow = shared COM core, validated direct project target, phase-1 cache/bulk harvest, hard process boundary, isolated phase-2 individual recovery, immediate canonical commit.",
+    "step7_completion_marker": "v0.7.0.1: final marker separates automatic source coverage from classified coverage and records manual-required/protected/unresolved counts.",
+    "step7_final_classification": "PROTECTED and MANUAL_REQUIRED are terminal classified exceptions. Only unresolved recovery/navigation/timeouts keep PARTIAL_STEP7.",
+    "step7_resume_checkpoint": "v0.7.0.1: successful STEP7 runs persist a post-export metadata fingerprint after COM teardown; semantic ContentId remains the content identity. This prevents Siemens housekeeping timestamp churn from retriggering unchanged projects.",
+    "build_machine_packs_after_run": "v0.8.0: after the engineering run, build a read-only Machine Pack catalog/index from existing FactoryExport assets. This stage does not start STEP7, TIA or WinCC.",
+    "machine_pack_identity": "v0.8.0: canonical PLC evidence identity is asset/revision/component-controller/program-instance/block. Duplicate block numbers in different PLCs are distinct evidence.",
+    "machine_pack_future_layers": "Reserved component-scoped layers: HMI/panel, electrical/EPLAN, drives, runtime snapshots and service graph. Unknown ownership remains explicit rather than guessed."
+  },
+  "storage": {
+    "mode": "legacy_payload_plus_machine_packs_v2",
+    "catalog": "FactoryExport\\catalog",
+    "handoff": "FactoryExport\\handoff\\Factory_Handoff_CURRENT.zip",
+    "cleanup": "dry-run by default; apply only through explicit maintenance command",
+    "machine_packs": "FactoryExport\\machine_packs"
+  },
+  "enable_step7_diagnostic": true,
+  "step7_diagnostic_timeout_seconds": 120,
+  "build_machine_packs_after_run": true
+}

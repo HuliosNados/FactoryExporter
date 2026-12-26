@@ -1,0 +1,1805 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Офлайн-выгрузка проектов STEP 7 Classic, TIA Portal, Siemens STARTER и WinCC flexible 2008. Интерактивный обзор Factory Exporter, сравнение версий и история развития.">
+  <title>Factory Exporter — инженерная библиотека проектов Siemens</title>
+  <style>
+    /* Автономная презентация. Шрифты системные, графика и демонстрационные данные встроены. */
+    :root {
+      --paper: #f5f8fa;
+      --ink: #101e30;
+      --body: #455668;
+      --muted: #596c7c;
+      --line: #d7e1e6;
+      --teal: #007f73;
+      --mint: #00b8a4;
+      --pale: #ddf7f1;
+      --night: #101f32;
+      --mono: Consolas, "SFMono-Regular", "Liberation Mono", monospace;
+      --header: 78px;
+      --shell: min(87.5%, 1320px);
+    }
+    * { box-sizing: border-box }
+    html { scroll-padding-top: var(--header); scroll-behavior: smooth }
+    body {
+      margin: 0;
+      background: white;
+      font: 16px/1.55 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    body:has(dialog[open]) { overflow: hidden }
+    ::selection { color: #052d30; background: #8ceadc }
+    a { color: inherit; text-decoration: none }
+    button, input { color: inherit; font: inherit }
+    button { border: 0; padding: 0; cursor: pointer; background: transparent }
+    button, a, summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation }
+    :focus-visible { outline: 3px solid #009b90; outline-offset: 5px }
+    h1, h2, h3, p, figure, ul, ol, dl, dd, pre { margin: 0 }
+    h1, h2, h3 { line-height: 1.1; text-wrap: balance }
+    h2 { font-size: clamp(36px, 3.8vw, 58px); letter-spacing: -.05em; font-weight: 650 }
+    h3 { font-weight: 650; letter-spacing: -.025em }
+    button, a { transition: color .18s, background-color .18s, border-color .18s, box-shadow .18s, transform .18s }
+    svg { display: block }
+    [hidden] { display: none !important }
+    .icon { width: 1.3em; height: 1.3em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    .wrap { width: var(--shell); margin-inline: auto }
+    .sr, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+    .skip:focus { position: fixed; top: 8px; left: 8px; z-index: 20; padding: 12px; background: white }
+    .section { padding-block: clamp(78px, 7.5vw, 116px) }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      color: var(--teal);
+      font: 600 12px/1.3 "Segoe UI", Arial, sans-serif;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 26px; height: 2px; background: var(--mint) }
+    .action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-height: 54px;
+      padding: 0 24px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -.012em;
+      border: 1px solid #bdc9d1;
+      border-radius: 9px;
+      white-space: nowrap;
+    }
+    .action:hover { background-color: white; border-color: #8398a4; transform: translateY(-2px) }
+    .primary { background-color: var(--teal); color: white; border-color: transparent; box-shadow: 0 4px 10px #00756515 }
+    .primary:hover { background-color: #006c64; border-color: transparent; box-shadow: 0 6px 16px #00756525 }
+    .action:active, .tool:active { transform: translateY(1px) }
+    .brand { display: inline-flex; gap: 12px; align-items: center; font-weight: 700; font-size: 21px; line-height: 1; letter-spacing: -.04em; white-space: nowrap }
+    .brand svg { width: 38px; height: 38px }
+    .mast { position: sticky; top: 0; z-index: 10; background: #f8fafb; border-bottom: 1px solid var(--line) }
+    .mast-inner { height: calc(var(--header) - 1px); display: flex; align-items: center; justify-content: space-between; gap: 24px }
+    nav { align-self: stretch; display: flex; gap: clamp(22px, 2.8vw, 44px) }
+    nav a { display: grid; align-items: center; position: relative; font-size: 15px; font-weight: 550; color: var(--body) }
+    nav a[aria-current], nav a:hover { color: var(--teal) }
+    nav a::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: currentColor; transform: scaleX(0); transition: transform .18s }
+    nav a[aria-current]::after { transform: scaleX(1) }
+    .mast-tools { display: flex; align-items: center; gap: 10px }
+    .lang-switch { display: inline-flex; gap: 2px; background: #edf2f5; padding: 3px; border-radius: 8px; border: 1px solid var(--line) }
+    .lang-switch button { min-width: 34px; padding: 5px 8px; font-size: 12.5px; line-height: 1.2; font-weight: 700; letter-spacing: .04em; border-radius: 5px; color: var(--body) }
+    .lang-switch button:hover { color: var(--teal) }
+    .lang-switch button[aria-pressed=true] { background: white; color: var(--teal); box-shadow: 0 1px 4px #142b391f }
+    .news { font-size: 14px; min-height: 40px; padding-inline: 16px; border-radius: 8px; gap: 12px }
+    .news:hover { background: white; border-color: var(--teal); color: var(--teal) }
+    .menu { display: none }
+    /* Зона иллюстрации входит в общую координатную сетку первого экрана. */
+    .hero { position: relative; overflow: hidden; background: linear-gradient(110deg, #f8fafb 12%, #f1f6f9 90%) }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, #759aaa1b 1px, transparent 1px) center top / 36px 36px,
+        linear-gradient(#759aaa1b 1px, transparent 1px) center top / 36px 36px;
+      mask-image: linear-gradient(90deg, transparent 23%, #0009 52%, black 97%);
+    }
+    .hero-grid { position: relative; display: grid; align-items: center; grid-template-columns: 41% 59%; padding-block: clamp(54px, 4.65vw, 76px) clamp(58px, 5vw, 80px) }
+    .hero-copy { position: relative; z-index: 1 }
+    .hero .eyebrow { margin-bottom: 24px }
+    h1 { font: 700 clamp(80px, 8.25vw, 126px)/.985 Arial, "Segoe UI", sans-serif; letter-spacing: -.045em; margin-left: -.047em }
+    h1 span { display: block }
+    h1 span::after { content: ""; display: inline-block; width: .118em; height: .118em; margin-left: .058em; border-radius: .017em; background: var(--mint) }
+    .intro { max-width: min(23em, 93%); margin: 28px 0 31px; font-size: clamp(18px, 1.43vw, 22px); line-height: 1.51; letter-spacing: -.019em; color: var(--body); text-wrap: pretty }
+    .hero-actions, .meta { display: flex; align-items: center; gap: 14px }
+    .meta { margin-top: 25px; color: var(--muted); font-size: 14px; gap: 12px }
+    .meta span { display: inline-flex; align-items: center; gap: 8px }
+    .meta span + span::before, .meta time::before { display: inline-block; content: ""; width: 3px; height: 3px; border-radius: 50%; background: #8ba1af; margin-right: 4px; vertical-align: middle }
+    .meta time::before { margin-right: 12px }
+    .meta .icon { width: 15px; height: 15px }
+    .hero-art { position: relative; width: 110%; margin: -4% -6% -4% -4%; pointer-events: none }
+    .machine { width: 100%; height: auto; overflow: visible }
+    .wire { fill: none; stroke: #008f83; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round }
+    .current { stroke: #61ffe0; stroke-width: 2.6; stroke-dasharray: 14 258; animation: send 4.5s linear infinite }
+    @keyframes send { to { stroke-dashoffset: -272 } }
+    .platforms { border-block: 1px solid var(--line); background: white }
+    .platform-grid { display: grid; grid-template-columns: repeat(4, 1fr); padding-block: 28px }
+    .platform {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      text-align: left;
+      gap: clamp(10px, 1vw, 16px);
+      padding-inline: clamp(14px, 1.8vw, 28px);
+    }
+    .platform:first-child { padding-left: 0 }
+    .platform:last-child { padding-right: 0 }
+    .platform + .platform { border-left: 1px solid var(--line) }
+    .platform b { display: block; font-size: clamp(16px, 1.28vw, 20px); line-height: 1.3; letter-spacing: -.03em; font-weight: 650 }
+    .platform small { display: block; color: var(--muted); font-size: clamp(12.5px, .92vw, 14px); margin-top: 4px }
+    .platform > .icon { width: 44px; height: 44px; stroke-width: 1.75; color: var(--ink) }
+    .platform .go { width: 19px; height: 19px; margin-right: 4px; color: #708592; transition: transform .22s, color .22s }
+    .platform:hover, .platform:hover .go { color: var(--teal) }
+    .platform:hover .go { transform: translate(3px, -3px) }
+    /* Описание процесса и структурная схема экспортируемых пакетов. */
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; padding: 0; margin-top: 54px }
+    .steps li { position: relative; padding-right: clamp(24px, 3vw, 48px) }
+    .steps li:last-child { padding-right: 0 }
+    .step-head { display: flex; align-items: center; gap: 17px; margin-bottom: 22px; color: var(--teal); font: 14px var(--mono) }
+    .step-head .icon { width: 42px; height: 42px; stroke-width: 1.4 }
+    .steps li:not(:last-child) .step-head::after { content: ""; flex: 1; height: 1px; background: repeating-linear-gradient(to right,#a7c7c7 0 5px,transparent 5px 10px) }
+    .steps h3 { font-size: clamp(21px, 1.65vw, 25px); margin-bottom: 12px }
+    .steps p, .answer, .dialog-body p { color: var(--body); line-height: 1.6 }
+    details summary { display: flex; align-items: center; justify-content: space-between; gap: 18px; cursor: pointer; font-weight: 600; list-style: none }
+    summary::-webkit-details-marker { display: none }
+    summary:hover { color: var(--teal) }
+    summary .icon { transition: transform .2s; color: var(--teal) }
+    details[open] > summary .plus { transform: rotate(45deg) }
+    .pack { background: var(--paper); border: 1px solid #dfe7ea; border-radius: 14px; margin-top: 44px }
+    .pack summary { padding: 22px 26px; font-size: 18px; letter-spacing: -.022em }
+    .pack summary .net { color: var(--teal) }
+    .pack summary span { margin-right: auto }
+    .answer { font-size: 16px }
+    .pack .answer { padding: 4px 28px 30px }
+    .map { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 24px; color: var(--ink) }
+    .map div { flex: 1; background: white; border-radius: 8px; border: 1px solid var(--line); padding: 16px 18px }
+    .map > div:last-child { border-color: #9ed5cc; background: #e1f6f2 }
+    .map b, .map small { display: block }
+    .map small { font-size: 14px; color: var(--body) }
+    .map .twins { display: grid; gap: 8px; flex: 1.25 }
+    .twins div { padding: 10px 18px }
+    .map .icon { color: var(--teal) }
+    /* Макет библиотеки отделён от навигации сайта, все примеры работают в памяти страницы. */
+    .demo { color: white; background: radial-gradient(ellipse at 86% 80%, #183f49, transparent 56%), var(--night) }
+    .demo .eyebrow { color: #5ae6ce }
+    .demo :focus-visible { outline-color: #52dcc6 }
+    .demo-grid { display: grid; align-items: start; grid-template-columns: minmax(0, .85fr) minmax(0, 1.65fr); gap: 6%; margin-top: 52px }
+    .use-cases { display: grid; gap: 4px }
+    .case {
+      display: grid;
+      grid-template-columns: 26px 1fr 20px;
+      gap: 0 16px;
+      text-align: left;
+      align-items: center;
+      padding: 21px 20px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      color: #c4cfdb;
+      font-size: clamp(18px, 1.45vw, 22px);
+      letter-spacing: -.025em;
+      font-weight: 600;
+    }
+    .case .icon { width: 24px; height: 24px }
+    .case .link-arrow { width: 18px; color: #94a8b7 }
+    .case small { display: none; grid-column: 2 / -1; margin-top: 10px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: #c1d5de }
+    .case:hover { color: white; background: #ffffff08 }
+    .case[aria-pressed=true] { color: white; background: #44dbc114; border-color: #41817d }
+    .case[aria-pressed=true] .icon { color: #50e8cc }
+    .case[aria-pressed=true] small { display: block }
+    .window { background: white; color: var(--ink); border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px #03102242; font-size: 15px }
+    .window :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px }
+    .titlebar, .statusbar, .row, .panel-head { display: flex; align-items: center; gap: 12px }
+    .titlebar, .statusbar { background: #f0f4f7; border-bottom: 1px solid var(--line); padding: 14px 24px; color: #465e73; font-weight: 600; font-size: 14px }
+    .titlebar svg { width: 24px; height: 24px }
+    .titlebar span { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--muted) }
+    .statusbar { border-top: 1px solid var(--line); border-bottom: 0; padding-block: 12px; font-weight: 400; font-size: 13px; line-height: 1.4 }
+    .statusbar .icon { width: 18px; height: 18px; color: var(--teal) }
+    .demo-panel { min-height: 370px; padding: 26px 28px }
+    .panel-head { flex-wrap: wrap; justify-content: space-between; margin-bottom: 24px }
+    .panel-head h3 { font-size: clamp(21px, 1.62vw, 25px) }
+    .row { flex-wrap: wrap }
+    .switch { display: inline-flex; gap: 4px; background: #edf2f5; padding: 4px; border-radius: 8px; max-width: 100% }
+    .switch button { padding: 6px 12px; font-size: 14px; line-height: 1.4; font-weight: 600; border-radius: 5px; color: var(--body) }
+    .switch button:hover { color: var(--teal) }
+    .switch button[aria-pressed=true] { background: white; color: var(--teal); box-shadow: 0 1px 5px #142b3921 }
+    .device { display: flex; align-items: center; gap: 20px; margin-bottom: 24px; padding: 20px; background: linear-gradient(110deg, #eff4f7, #f8fafb); border-radius: 10px }
+    .device .icon { width: 68px; height: 68px; stroke-width: 1.4 }
+    .device b { font-size: 19px; letter-spacing: -.02em }
+    .device p, .sub { font-size: 14px; color: var(--muted) }
+    .specs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px }
+    .specs div { padding: 12px 0; border-top: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; justify-content: space-between }
+    .specs dt { color: var(--body) }
+    .specs dd { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums }
+    code, pre, .mono { font-family: var(--mono) }
+    .code { margin-top: 15px; padding: 16px 18px; border-radius: 8px; background: #13293a; color: #d7eff4; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.8 var(--mono) }
+    .code .old { color: #ffa8a8 }
+    .code .new { color: #86f8cf }
+    .delta { width: 100%; margin-top: 14px; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums }
+    .delta td, .delta th { padding: 11px 9px; border-bottom: 1px solid var(--line) }
+    .delta th { color: var(--muted); font-size: 13px; font-weight: 600; background: var(--paper) }
+    .delta tr:first-child td:last-child { background: #e2f8f0; color: #00705c; font-weight: 600 }
+    .warn { color: #915000; background: #fff3da }
+    .note { margin-top: 15px; font-size: 14px; line-height: 1.45; color: var(--body) }
+    .search { display: flex; align-items: center; gap: 12px; border: 1px solid #9aadb8; border-radius: 7px; color: var(--teal); padding-inline: 12px }
+    .search:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px var(--pale) }
+    .search input { min-width: 0; flex: 1; background: none; padding: 10px 0; color: var(--ink); border: none; font-size: 16px }
+    .search input:focus-visible { outline: none }
+    .queries { margin-block: 10px; font-size: 14px; color: var(--muted); gap: 8px }
+    .queries button { font: 14px var(--mono); color: var(--teal); padding: 5px 8px; background: #e7f7f4; border-radius: 5px }
+    .queries button:hover { background: #c7f1e7 }
+    .files { list-style: none; padding: 0; margin-top: 14px }
+    .files li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+    .files li:first-child { border-top: 1px solid var(--line) }
+    .files .icon { color: var(--teal); width: 19px }
+    .files small { color: var(--muted); display: block; font-size: 13px }
+    .files span { min-width: 0 }
+    .format { font: 600 12px var(--mono); background: #e5f5f2; color: var(--teal); border-radius: 4px; padding: 5px; text-align: center; min-width: 48px }
+    .empty { color: var(--muted); text-align: center; padding: 28px 0 }
+    /* Хронология. Дата, заголовок и краткий итог каждого этапа видны без раскрытия. */
+    .timeline-grid { display: grid; grid-template-columns: 35% 1fr; gap: 8%; align-items: start }
+    .timeline-intro { position: sticky; top: calc(var(--header) + 52px) }
+    .timeline-intro h2 { max-width: 7em }
+    .timeline-intro p:not(.eyebrow) { margin: 20px 0 28px; color: var(--body); max-width: 335px; font-size: 18px }
+    .history { list-style: none; padding: 0 }
+    .milestone { position: relative; padding-left: 46px; padding-bottom: 27px }
+    .milestone:not(:last-child)::before { position: absolute; content: ""; left: 8px; width: 2px; top: 10px; bottom: -10px; background: #a4d3cc }
+    .milestone::after { position: absolute; content: ""; left: 3px; top: 4px; border-radius: 50%; width: 12px; height: 12px; background: var(--teal); box-shadow: 0 0 0 5px white }
+    .milestone details { padding-bottom: 26px; border-bottom: 1px solid var(--line) }
+    .milestone summary { font-size: clamp(21px, 1.73vw, 26px); line-height: 1.25; letter-spacing: -.025em; display: grid; grid-template-columns: 1fr auto; gap: 8px 16px }
+    .milestone summary .plus { grid-column: 2; grid-row: 1 / span 3; width: 24px; height: 24px }
+    .milestone summary .summary { color: var(--body); font-size: 16px; font-weight: 400; letter-spacing: 0; line-height: 1.5 }
+    .milestone .answer { font-size: 15px; color: var(--muted); margin: 14px 38px 0 0 }
+    .date { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--teal); font: 600 13px/1.55 var(--mono); letter-spacing: .035em; text-transform: uppercase }
+    .date b { font: 600 12px/1.35 "Segoe UI", sans-serif; text-transform: none; background: var(--pale); padding: 3px 8px; border-radius: 4px; letter-spacing: 0 }
+    .milestone.today::after { background: var(--mint); box-shadow: 0 0 0 5px #d4f7ef }
+    .milestone.today { scroll-margin-top: 28px }
+    /* Предложения не привязаны к датам. Порядок карточек не задаёт очередь выпуска. */
+    .roadmap-body { min-width: 0 }
+    #plans { scroll-margin-top: 40px }
+    .history:not([hidden]) + #plans { margin-top: 54px; padding-top: 38px; border-top: 1px solid var(--line) }
+    .plans-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px }
+    .plans-head h3 { font-size: clamp(24px, 2vw, 32px); letter-spacing: -.035em }
+    .proposed { padding: 4px 10px; font-size: 13px; font-weight: 600; background: #e7eefb; color: #35588c; border-radius: 5px }
+    .plans-note { margin: 10px 0 24px; color: var(--body); font-size: 15px }
+    .directions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 36px }
+    .direction {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-content: start;
+      align-items: center;
+      padding: clamp(16px, 1.45vw, 22px);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: linear-gradient(130deg, #f3f8f9, #fcfdfd);
+      text-align: left;
+    }
+    .direction > .icon { width: 30px; height: 30px; color: var(--teal); stroke-width: 1.55 }
+    .direction > .go { width: 18px; height: 18px; color: var(--muted) }
+    .direction b, .direction span { grid-column: 1 / -1 }
+    .direction b { margin: 14px 0 6px; font-size: clamp(18px, 1.38vw, 21px); line-height: 1.22; letter-spacing: -.025em; font-weight: 650 }
+    .direction span { color: var(--body); font-size: 15px; line-height: 1.45; text-wrap: pretty }
+    .direction:hover, .direction:focus-visible { border-color: #52b7a8; box-shadow: 0 6px 16px #2746550e; transform: translateY(-2px) }
+    .direction:hover b, .direction:hover .go { color: var(--teal) }
+    .dialog-body .example { margin-top: 20px; padding: 14px 16px; background: #f0f8f7; border-left: 3px solid var(--mint); font-size: 15px }
+    .example b { display: block; margin-bottom: 4px }
+    @media (max-width: 610px) {
+      .directions { grid-template-columns: 1fr; gap: 12px }
+      .direction { grid-template-columns: auto 1fr auto; column-gap: 12px }
+      .direction b { grid-column: 2; grid-row: 1; margin: 0 }
+      .direction span { margin-top: 10px }
+      .direction > .icon:not(.go) { width: 25px; height: 25px }
+    }
+    .milestone[data-stage="plan"]::after { border: 2px solid #a36914; background: white; width: 10px; height: 10px; left: 2px }
+    .milestone[data-stage="plan"] .date { color: #8d5400 }
+    .milestone[data-stage="plan"] .date b { background: #fff0cf }
+    .milestone:last-child { padding-bottom: 0 }
+    .milestone:last-child details { padding-bottom: 0; border: none }
+    .faq { border-top: 1px solid var(--line); background: var(--paper) }
+    .faq h2 { max-width: 9em }
+    .faq details { border-bottom: 1px solid var(--line) }
+    .faq details:first-child { border-top: 1px solid var(--line) }
+    .faq summary { padding-block: 22px; font-size: clamp(18px, 1.38vw, 21px); letter-spacing: -.02em }
+    .faq .answer { padding: 0 36px 24px 0 }
+    footer { border-top: 1px solid var(--line) }
+    .bottom { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-block: 34px }
+    .bottom p { font-size: 14px; color: var(--muted) }
+    .up { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--teal) }
+    .up .icon { transform: rotate(180deg) }
+    dialog { border: 0; padding: 0; border-radius: 18px; margin: auto; max-width: min(568px,92vw); width: 100%; color: var(--ink); box-shadow: 0 28px 120px #07172652 }
+    dialog::backdrop { background: #0c1b2c99; backdrop-filter: blur(4px) }
+    .dismiss { position: absolute; display: grid; place-items: center; top: 20px; right: 20px; width: 36px; height: 36px; border-radius: 50%; background: #edf3f6 }
+    .dismiss:hover { background: #dfeaed }
+    .dialog-body { padding: 42px }
+    .dialog-body .eyebrow { color: var(--teal); padding-right: 26px }
+    .dialog-body h2 { font-size: 35px; margin-bottom: 22px }
+    .dialog-body p + p { margin-top: 15px }
+    .dialog-body b { color: var(--ink) }
+    .dialog-body .action { margin-top: 28px; min-height: 46px }
+    @media (max-width: 1180px) {
+      :root { --shell: 90%; --header: 70px }
+      .hero-actions .action { font-size: 15px; padding: 0 17px; gap: 8px; min-height: 50px }
+      .intro { font-size: 17px; margin-block: 22px 26px }
+      .hero-grid { padding-block: 50px }
+      .platform { gap: 12px; padding-inline: 20px }
+      .platform > .icon:not(.go) { width: 43px; height: 43px }
+      .demo-grid { grid-template-columns: minmax(0, .85fr) minmax(0, 1.65fr); gap: 3% }
+      .demo-panel { padding: 22px }
+      .case { padding-inline: 16px; gap: 0 12px }
+      .case small { grid-column: 1 / -1 }
+      .specs { font-size: 14px; column-gap: 18px }
+      .timeline-grid { grid-template-columns: 34% 1fr; gap: 6% }
+      .timeline-intro .switch button { padding-inline: 9px }
+    }
+    @media (max-width: 1000px) {
+      .brand { font-size: 19px; gap: 9px }
+      .brand svg { width: 33px; height: 33px }
+      .mast-inner { gap: 18px }
+      nav { gap: 18px }
+      nav a { font-size: 14px }
+      .news { gap: 8px; padding-inline: 12px }
+      .hero-grid { grid-template-columns: 45% 55% }
+      .hero-art { width: 112%; margin-left: -5% }
+      .callouts { font-size: 21px }
+      h1 { font-size: 8.9vw }
+      .hero-actions { gap: 8px }
+      .hero-actions .action { font-size: 14px; padding-inline: 13px; gap: 6px }
+      .hero .eyebrow { margin-bottom: 18px }
+      .platform-grid { grid-template-columns: repeat(2, 1fr); padding-block: 14px }
+      .platform { padding: 16px 18px; gap: 12px }
+      .platform:nth-child(odd) { padding-left: 0; border-left: 0 }
+      .platform:nth-child(even) { padding-right: 0; border-left: 1px solid var(--line) }
+      .platform:nth-child(n+3) { border-top: 1px solid var(--line) }
+      .platform small { max-width: none; line-height: 1.35 }
+      .platform b { font-size: 17px }
+      .platform .go { width: 16px; height: 16px }
+      .steps { grid-template-columns: 1fr 1fr; gap: 38px; margin-top: 40px }
+      .steps li { padding-right: 0 }
+      .steps li:nth-child(2) .step-head::after { display: none }
+      .step-head { margin-bottom: 16px }
+      .demo-grid { display: block; margin-top: 36px }
+      .use-cases { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin-bottom: 18px }
+      .case { display: flex; padding: 14px 8px; font-size: 15px; justify-content: center; gap: 8px; background: #ffffff08 }
+      .case .icon { width: 20px; height: 20px }
+      .case .link-arrow, .case[aria-pressed=true] small { display: none }
+      .case-text { font-size: 16px; color: #c1d5de; margin-bottom: 24px }
+      .demo-panel { min-height: 344px }
+      .timeline-grid { grid-template-columns: 32% 1fr; gap: 5% }
+      .timeline-intro .switch button { padding-inline: 8px; font-size: 13px }
+      .timeline-intro p:not(.eyebrow) { font-size: 16px }
+    }
+    @media (min-width: 1001px) { .case-text { display: none } }
+    @media (max-width: 875px) {
+      .menu { display: grid; place-items: center; width: 36px; height: 40px; font-size: 20px }
+      .mast-inner { gap: 14px }
+      .mast-tools { margin-left: auto; gap: 8px }
+      nav { display: none; position: absolute; inset: var(--header) 0 auto; padding: 10px 5% 22px; background: #f8fafb; box-shadow: 0 16px 24px #1723421c }
+      nav.visible { display: block }
+      nav a { font-size: 17px; padding: 12px 0 }
+      nav a::after { display: none }
+      .hero-actions .action { padding-inline: 12px }
+      .hero-actions .action:not(.primary) .icon { display: none }
+      .intro { font-size: 16px }
+      .meta { font-size: 13px; gap: 9px }
+      .platform { grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; align-items: start; padding-inline: 18px }
+      .platform span { grid-column: 1 / -1; grid-row: 2 }
+      .map { font-size: 15px; gap: 8px }
+      .map div, .twins div { padding: 12px }
+      .timeline-grid { grid-template-columns: 1fr; gap: 38px }
+      .timeline-intro { position: static }
+      .timeline-intro h2, .faq h2, .timeline-intro p:not(.eyebrow) { max-width: none }
+      .timeline-intro .switch button { padding: 8px 14px; font-size: 14px }
+    }
+    @media (max-width: 740px) {
+      :root { --header: 64px; --shell: 89% }
+      .section { padding-block: 62px }
+      .hero-grid { grid-template-columns: 1fr; padding-block: 42px 24px }
+      .hero::before { mask-image: linear-gradient(transparent 34%,black 95%) }
+      .hero-copy { max-width: 510px }
+      .hero .eyebrow { margin-bottom: 16px }
+      .eyebrow { font-size: 11px; margin-bottom: 14px }
+      h1 { font-size: clamp(68px, 16.9vw, 94px); line-height: .96 }
+      .intro { font-size: 17px; margin-block: 20px 24px; max-width: 100% }
+      .hero-actions { gap: 10px }
+      .hero-actions .action { font-size: 15px; padding-inline: 18px; min-height: 48px; gap: 8px }
+      .hero-actions .action:not(.primary) .icon { display: block }
+      .meta { margin-top: 18px; font-size: 13px }
+      .hero-art { width: min(107%, 510px); justify-self: center; margin: 22px 0 0 }
+      .platform-grid { grid-template-columns: 1fr; padding-block: 0 }
+      .callouts { font-size: 23px }
+      .platform { grid-template-columns: auto 1fr auto; grid-template-rows: auto; align-items: center; gap: 18px; padding: 22px 0; border: 0 }
+      .platform:nth-child(even) { border-left: 0 }
+      .platform:nth-child(n+3) { border-top: 0 }
+      .platform span { grid-column: auto; grid-row: auto }
+      .platform + .platform { border: 0; border-top: 1px solid var(--line) }
+      .platform b { font-size: 18px }
+      .platform small { max-width: none; font-size: 14px }
+      .platform .go { width: 18px; height: 18px }
+      .steps { grid-template-columns: 1fr; gap: 28px }
+      .steps li { display: grid; grid-template-columns: 46px 1fr; gap: 8px 18px }
+      .step-head { grid-row: 1 / span 2; flex-direction: column-reverse; gap: 7px; justify-content: start; margin: 0 }
+      .steps li:not(:last-child) .step-head::after { display: none }
+      .step-head .icon { width: 36px; height: 36px }
+      .steps h3 { margin: 0 }
+      .pack { margin-top: 28px }
+      .pack summary { font-size: 16px; padding: 18px; gap: 12px }
+      .pack summary .net { display: none }
+      .pack .answer { padding: 2px 18px 22px }
+      .map { display: grid; gap: 10px }
+      .map .icon { justify-self: center; transform: rotate(90deg) }
+      .map .twins { grid-template-columns: 1fr 1fr }
+      .map small { font-size: 13px }
+      .use-cases { grid-template-columns: 1fr 1fr }
+      .case { justify-content: start; padding: 12px; font-size: 15px; gap: 10px }
+      .window { font-size: 14px }
+      .panel-head { margin-bottom: 18px }
+      .demo-panel { padding: 20px 16px; min-height: 0 }
+      .titlebar, .statusbar { padding: 13px 16px; gap: 8px; font-size: 12px }
+      .titlebar span { font-size: 12px }
+      .device { padding: 14px; gap: 12px; margin-bottom: 16px }
+      .device b { font-size: 17px }
+      .device .icon { width: 46px; height: 46px }
+      .device p, .sub { font-size: 13px }
+      .specs { grid-template-columns: 1fr }
+      .specs div { padding-block: 9px }
+      .delta th, .delta td { padding: 9px 5px }
+      .delta td:first-child { width: 46% }
+      .delta td span { display: block }
+      .code { font-size: 13px; padding: 12px; line-height: 1.65 }
+      .milestone { padding-left: 32px }
+      .milestone summary { gap: 9px 8px }
+      .milestone summary .plus { grid-row: 1; width: 21px; height: 21px }
+      .milestone summary > span:not(.date) { grid-column: 1 / -1 }
+      .milestone .answer { margin-right: 0 }
+      .bottom { display: grid; grid-template-columns: 1fr auto; gap: 16px 8px }
+      .bottom p { grid-column: 1 / -1; grid-row: 2 }
+      .dialog-body { padding: 32px 22px }
+      .dialog-body h2 { font-size: 30px }
+      .dismiss { top: 16px; right: 14px }
+    }
+    @media (max-width: 480px) {
+      .mast-inner { gap: 8px }
+      .brand { font-size: 17px; gap: 8px }
+      .brand svg { width: 30px; height: 30px }
+      .lang-switch button { min-width: 28px; padding: 4px 6px; font-size: 11.5px }
+      .news { font-size: 13px; min-height: 34px; padding-inline: 10px }
+      .news .icon { display: none }
+      .hero-actions .action { padding-inline: 12px; flex: auto; font-size: 14px }
+      .hero-actions .action:not(.primary) .icon { display: none }
+      h2 { font-size: 34px }
+      .case { font-size: 14px; gap: 8px; padding: 12px 9px }
+      .case .icon { width: 18px; height: 18px }
+      .switch button { padding-inline: 9px; font-size: 13px }
+      .titlebar svg { width: 19px; height: 19px }
+      .map .twins { grid-template-columns: 1fr }
+    }
+    @media (max-width: 375px) {
+      .brand { font-size: 16px; gap: 6px }
+      .news { font-size: 12px; padding-inline: 6px }
+      .menu { width: 26px }
+      .hero-actions { gap: 6px }
+      .hero-actions .action { padding-inline: 9px; font-size: 13px; gap: 5px }
+      .case .icon { display: none }
+      .titlebar span { font-size: 11px; text-align: right }
+      .timeline-intro .switch button { padding-inline: 11px }
+      .date { font-size: 12px }
+      .meta { font-size: 12px }
+      .delta { font-size: 13px }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto }
+      *, *::before, *::after { animation: none !important; transition: none !important }
+    }
+  </style>
+</head>
+<body>
+  <!-- Векторный знак соответствует desktop/factory_desktop/ui/assets/factory_exporter_v04.svg.
+       Встроенные символы позволяют переносить HTML без папки с ресурсами. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="brand" viewBox="0 0 48 48">
+        <rect width="48" height="48" rx="9" fill="#172342"/>
+        <path d="M12 12h17M12 19h13M12 26h10" stroke="#9fe8df" stroke-width="3.1" stroke-linecap="square"/>
+        <path d="M12 36h25M30 29l7 7-7 7" stroke="#00e6dc" stroke-width="3.5" fill="none"/>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.9a1.5 1.5 0 0 1 2.26-1.3l12 7.1a1.5 1.5 0 0 1 0 2.6l-12 7.1A1.5 1.5 0 0 1 6 19.1Z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="windows" viewBox="0 0 24 24"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="classic" viewBox="0 0 52 52">
+        <path d="M3 16h4m38 0h4M3 35h4m38 0h4"/>
+        <rect x="7" y="9" width="38" height="33" rx="2"/>
+        <path d="M21 9v33m8-33v33m8-33v33M11 33h6m-6 4h6M25 25v12m8-12v12m8-12v12"/>
+        <path d="M11 14h6m8 0v2m8-2v2m8-2v2M11 20h3m-3 4h3" stroke="#009886" stroke-width="2.4"/>
+      </symbol>
+      <symbol id="tia" viewBox="0 0 52 52">
+        <rect x="3" y="8" width="46" height="31" rx="3"/>
+        <path d="M4 33h44M21 39l-2 6m12-6 2 6m-19 0h24"/>
+        <path d="M11 15v12m0-6h10m-5-4v8m5-8v8m0-4h8m10 0h3m0-6v12" stroke="#009886" stroke-width="2.1"/>
+        <circle cx="34" cy="21" r="4.5" stroke="#009886" stroke-width="2.1"/>
+      </symbol>
+      <symbol id="starter" viewBox="0 0 52 52">
+        <path d="M10 10h25v35H10zM10 10l7-5h25v35l-7 5m0-35 7-5M15 37v4m5-4v4m5-4v4m5-4v4m9-26v13"/>
+        <path d="M15 15h15v8H15zM16 28h1m5 0h1m5 0h1m-13 4h1m5 0h1" stroke="#009886" stroke-width="2"/>
+      </symbol>
+      <symbol id="winccflex-icon" viewBox="0 0 52 52">
+        <rect x="4" y="8" width="44" height="36" rx="3"/>
+        <rect x="9" y="13" width="34" height="21" rx="1.5"/>
+        <path d="M12 39h5m6 0h6m6 0h5"/>
+        <path d="M13 27l6-7 6 5 6-8 7 6" stroke="#009886" stroke-width="2.1"/>
+        <circle cx="19" cy="20" r="1.5" fill="#009886" stroke="none"/>
+        <circle cx="31" cy="17" r="1.5" fill="#009886" stroke="none"/>
+      </symbol>
+      <symbol id="folder" viewBox="0 0 24 24"><path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v2M2 18l2.5-7H23l-2.5 7.5A2 2 0 0 1 18.6 20H4a2 2 0 0 1-2-2Z"/></symbol>
+      <symbol id="jobs" viewBox="0 0 24 24"><path d="M10 5h11m-11 7h11m-11 7h11M2 5l1.5 1.5L6 3.8M2 12l1.5 1.5L6 10.8M2 19h4"/></symbol>
+      <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4"/></symbol>
+      <symbol id="books" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM7 4h5v16H7zM14 5l4-1 4 15-4 1zM3 8h4m0 8h5"/></symbol>
+      <symbol id="tree" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/></symbol>
+      <symbol id="compare" viewBox="0 0 24 24"><path d="M4 3v12a4 4 0 0 0 4 4h4m-4-4 4 4-4 4M20 21V9a4 4 0 0 0-4-4h-4m4-4-4 4 4 4"/></symbol>
+      <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h5"/></symbol>
+      <symbol id="chat" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></symbol>
+      <symbol id="hmi" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M9 21h6m-3-3v3M5 11h3l2-4 3 7 2-4h4"/></symbol>
+      <symbol id="git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5V9a3 3 0 0 1-3 3H9a3 3 0 0 0-3 3"/></symbol>
+      <symbol id="versions" viewBox="0 0 24 24"><ellipse cx="11" cy="5.5" rx="8" ry="3"/><path d="M3 5.5v13c0 1.6 3.6 3 8 3m8-16V9M3 12c0 1.6 3.6 3 8 3"/><circle cx="17.5" cy="17" r="4.5"/><path d="M17.5 14.5V17l1.5 1"/></symbol>
+      <symbol id="meter" viewBox="0 0 24 24"><path d="M4 19a10 10 0 1 1 16 0ZM6 13H4m16 0h-2M12 5v2m-5 1L5.8 6.8M13 14l4-6"/><circle cx="12" cy="15.5" r="1.7"/></symbol>
+      <symbol id="settings" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10"/><circle cx="8.5" cy="6" r="2.2"/><circle cx="15.5" cy="12" r="2.2"/><circle cx="8.5" cy="18" r="2.2"/></symbol>
+      <symbol id="route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7.5 5h9a3.5 3.5 0 0 1 0 7h-9a3.5 3.5 0 0 0 0 7h9"/></symbol>
+      <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#overview" data-i18n="skip">К содержанию</a>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
+      <nav id="navigation" aria-label="Разделы презентации" data-i18n-aria="nav.aria">
+        <a href="#overview" aria-current="location" data-i18n="nav.overview">Обзор</a>
+        <a href="#workflow" data-i18n="nav.workflow">Как работает</a>
+        <a href="#demo" data-i18n="nav.demo">Возможности</a>
+        <a href="#roadmap" data-i18n="nav.roadmap">Дорожная карта</a>
+      </nav>
+      <div class="mast-tools">
+        <div class="lang-switch" role="group" aria-label="Язык страницы" data-i18n-aria="lang.aria">
+          <button type="button" data-lang="en" aria-pressed="false">EN</button>
+          <button type="button" data-lang="ru" aria-pressed="true">RU</button>
+        </div>
+        <button type="button" class="action news" data-dialog="latest" aria-haspopup="dialog"><span data-i18n="nav.news">Что нового</span> <svg class="icon" aria-hidden="true"><use href="#out"/></svg></button>
+      </div>
+      <button type="button" class="menu" aria-label="Меню" data-i18n-aria="nav.menu" aria-controls="navigation" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section id="overview" aria-labelledby="product-name">
+      <div class="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow" data-i18n="hero.eyebrow">Для инженеров АСУ ТП</p>
+            <h1 id="product-name">Factory <span>Exporter</span></h1>
+            <p class="intro" data-i18n="hero.intro">Выгружайте проекты Siemens в&nbsp;единую инженерную библиотеку. Ищите сигналы, сравнивайте версии и&nbsp;изучайте схемы офлайн.</p>
+            <div class="hero-actions">
+              <a class="action primary" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play"/></svg><span data-i18n="hero.ctaDemo">Смотреть демо</span></a>
+              <a class="action" href="#workflow"><span data-i18n="hero.ctaFlow">Как это работает</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+            </div>
+            <div class="meta">
+              <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
+              <span>v0.6.0</span>
+              <span data-i18n="hero.langs">RU · EN · DE · 中文 · ES</span>
+              <time datetime="2026-12-22" data-i18n="hero.date">22 декабря 2026</time>
+            </div>
+          </div>
+          <figure class="hero-art">
+            <!-- Аксонометрия условного ПЛК. Наклон оси рейки −0,36, глубина корпуса
+                 проецируется влево с уклоном 0,59. Грани модулей используют общие оси. -->
+            <svg class="machine" viewBox="0 0 800 590" role="img" aria-labelledby="art-title art-descr">
+              <title id="art-title" data-i18n="art.title">От проекта контроллера к пакету RAW</title>
+              <desc id="art-descr" data-i18n="art.descr">Стойка с процессором и модулями ввода-вывода. Бирюзовые линии ведут от неё к стопке файлов, обозначающей офлайн-выгрузку проекта.</desc>
+              <defs>
+                <linearGradient id="top" x2=".85" y2=".75">
+                  <stop stop-color="#657786"/><stop offset=".46" stop-color="#9caeb7"/><stop offset="1" stop-color="#667986"/>
+                </linearGradient>
+                <linearGradient id="case" x1="0" x2=".8" y2="1">
+                  <stop stop-color="#536674"/><stop offset=".48" stop-color="#374a59"/><stop offset="1" stop-color="#273847"/>
+                </linearGradient>
+                <linearGradient id="side" x1="0" x2="1" y2=".25">
+                  <stop stop-color="#374958"/><stop offset=".48" stop-color="#273845"/><stop offset="1" stop-color="#172637"/>
+                </linearGradient>
+                <linearGradient id="metal" x1="0" x2=".12" y2="1">
+                  <stop stop-color="#edf6fa"/><stop offset=".06" stop-color="#a3b6c1"/><stop offset=".24" stop-color="#c1d0d7"/>
+                  <stop offset=".42" stop-color="#f8fafc"/><stop offset=".77" stop-color="#a0b0bb"/><stop offset=".92" stop-color="#dfe9ef"/><stop offset="1" stop-color="#91a2ae"/>
+                </linearGradient>
+                <linearGradient id="trim" x1="0" x2="0" y2="1">
+                  <stop stop-color="#8294a0"/><stop offset="1" stop-color="#526678"/>
+                </linearGradient>
+                <linearGradient id="glass" x1=".1" y1=".1" x2=".9" y2=".9">
+                  <stop stop-color="#9ffce8" stop-opacity=".85"/><stop offset=".5" stop-color="#00d7b8" stop-opacity=".67"/>
+                  <stop offset="1" stop-color="#00a899" stop-opacity=".86"/>
+                </linearGradient>
+                <linearGradient id="rim">
+                  <stop stop-color="#028274"/><stop offset=".03" stop-color="#44f2d4"/><stop offset=".3" stop-color="#00b6a2"/>
+                  <stop offset=".46" stop-color="#00f9d1"/><stop offset=".49" stop-color="#029f8c"/><stop offset="1" stop-color="#00867d"/>
+                </linearGradient>
+                <radialGradient id="halo">
+                  <stop stop-color="#00d7b8" stop-opacity=".3"/><stop offset="1" stop-color="#00d7b8" stop-opacity="0"/>
+                </radialGradient>
+                <pattern id="slots" width="6" height="62" patternUnits="userSpaceOnUse">
+                  <rect width="4.3" height="59" rx=".8" fill="#192532"/>
+                  <path d="M.8 1V58M3 5v50" stroke="#435767" stroke-width=".8"/>
+                  <path d="M4.6 0v59" stroke="#b0c1c9" stroke-width=".7"/>
+                </pattern>
+                <pattern id="gills" width="38" height="6" patternUnits="userSpaceOnUse">
+                  <rect width="35" height="4" rx=".7" fill="#0c1a28"/>
+                  <path d="M0 4h35" stroke="#4b5e6f" stroke-width=".8"/>
+                </pattern>
+                <pattern id="ribs" width="5.25" height="10" patternUnits="userSpaceOnUse">
+                  <path d="M2 0v10" stroke="#132231" stroke-width="2.8"/><path d="M4 0v10" stroke="#718491" stroke-width=".8"/>
+                </pattern>
+                <pattern id="label" width="21" height="14" patternUnits="userSpaceOnUse">
+                  <path d="M1 1h19m-19 6h19" stroke="#a3b5bf" stroke-width=".8"/>
+                </pattern>
+                <pattern id="holes" width="32" height="20" patternUnits="userSpaceOnUse">
+                  <rect x="4" y="4" width="22" height="10" rx="5" fill="#8597a5" stroke="#e9f1f5" stroke-width="1.5"/>
+                </pattern>
+                <filter id="ambient" x="-60%" y="-90%" width="220%" height="300%"><feGaussianBlur stdDeviation="17"/></filter>
+                <filter id="contact" x="-40%" y="-80%" width="180%" height="270%"><feGaussianBlur stdDeviation="5"/></filter>
+                <filter id="led-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.5"/></filter>
+                <g id="screw">
+                  <circle r="4" fill="#132433" stroke="#5d7180"/>
+                  <circle r="2.7" fill="#90a0a9"/><path d="M-1.6 1.6 1.6-1.6" stroke="#243445" stroke-width="1.2"/>
+                </g>
+                <g id="led">
+                  <rect width="5" height="3" rx=".6" fill="#50ffab" filter="url(#led-glow)"/>
+                  <rect width="5" height="3" rx=".6" fill="#85ffbb"/>
+                </g>
+                <g id="port">
+                  <rect width="31" height="27" rx="1" fill="#049984" stroke="#58bfb5" stroke-width=".7"/>
+                  <path d="M4 5h23v14h-6v4H10v-4H4z" fill="#0e1c25" stroke="#81acaf" stroke-width=".8"/>
+                  <path d="M8 6v4m3-4v4m3-4v4m3-4v4m3-4v4m3-4v4" stroke="#c6ab70" stroke-width="1.4"/>
+                  <use href="#led" x="23" y="21"/>
+                </g>
+                <g id="io-top">
+                  <rect width="52" height="103" rx="1.2" fill="url(#top)"/>
+                  <rect x="2" y="2" width="48" height="10" rx="1" fill="#516374"/>
+                  <rect x="6" y="63" width="39" height="59" transform="translate(0 -45)" fill="url(#slots)"/>
+                  <path d="M1 13h50M1 83h50M1 101h50" stroke="#374956"/>
+                  <path d="M1 14h50M1 84h50M1 1v98" stroke="#c7d9de" stroke-width=".9"/>
+                  <rect x="8" y="89" width="36" height="7" rx="1" fill="#a5b5bf"/>
+                  <path d="M12 92h23" stroke="#657585" stroke-width="2"/>
+                </g>
+                <g id="io">
+                  <rect width="52" height="217" rx="1.2" fill="url(#case)" stroke="#152534"/>
+                  <path d="M1 215V1h50" stroke="#8495a0" fill="none"/>
+                  <rect x="4" y="5" width="44" height="24" rx="1" fill="#283a49"/>
+                  <rect x="7" y="9" width="28" height="3" rx=".5" fill="#0ec3b6"/>
+                  <path d="M2 34h48M2 190h48" stroke="#142331" stroke-width="2"/>
+                  <rect x="4" y="38" width="44" height="148" rx="2" fill="#1e303f" stroke="#667b88" stroke-width=".7"/>
+                  <rect x="8" y="44" width="12" height="136" rx="1.5" fill="#101d2a"/>
+                  <path d="M14 48v59m0 8v62" stroke="#4f6571" stroke-width="5" stroke-dasharray="3 5"/>
+                  <rect x="23" y="44" width="21" height="136" rx="1" fill="#ccdadf"/>
+                  <path d="M23 45h21v6H23z" fill="#94acb8"/>
+                  <rect x="23" y="53" width="21" height="121" fill="url(#label)"/>
+                  <path d="M23 110h21" stroke="#668195" stroke-width="2"/>
+                  <path d="M22 179h23V43" fill="none" stroke="#94a7b0" stroke-width="1.3"/>
+                  <rect x="7" y="196" width="38" height="12" rx="1" fill="url(#ribs)"/>
+                  <path d="M2 214h48" stroke="#6b7b85"/>
+                </g>
+                <!-- Каждая пластина представляет один уровень пакета. Рёбра и лицевая
+                     плоскость разделены, чтобы надпись читалась под тем же углом. -->
+                <g id="sheet">
+                  <path d="M470 408v8q0 4 5 7l122 62q8 4 17 0l136-51q6-2 6-7v-8l-151 52Z" fill="url(#rim)" stroke="#008679"/>
+                  <path d="M476 404l136-51q8-3 16 1l122 62q11 6 0 10l-136 51q-9 4-17 0l-122-62q-10-6 1-11Z" fill="url(#glass)" stroke="#008c82" stroke-width="1.5"/>
+                  <path d="M471 411q0 2 5 4l121 62q8 4 17 0l136-51q4-1 5-4" fill="none" stroke="#cafff1" stroke-width="2"/>
+                  <path d="M486 410l134-51 119 61-134 51Z" fill="none" stroke="#dafff9" stroke-opacity=".55" stroke-width="1.2"/>
+                  <path d="M626 479l24-9m4-1.5 6-2.25" fill="none" stroke="#91ffe3" stroke-width="2"/>
+                </g>
+              </defs>
+
+              <!-- Тонкие координатные выноски остаются фоном, у них нет действий. -->
+              <g fill="none" stroke="#8ba9b5" stroke-width="1.2">
+                <path d="M45 50h12m-6-6v12m687-6h12m-6-6v12M45 545h12m-6-6v12m687-6h12m-6-6v12"/>
+                <path d="M51 211V56m693 0v272M57 50h225M51 479v60m6 6h277" stroke-opacity=".5" stroke-dasharray="2 6"/>
+              </g>
+              <g fill="none" stroke="#7ea5b0" stroke-dasharray="5 6" stroke-width="1.1" opacity=".55">
+                <path d="m-20 518 798-287M88 568 795 313M-8 332l425 251M298 155 790 445M450 538l353-127"/>
+              </g>
+              <ellipse cx="573" cy="447" rx="245" ry="180" fill="url(#halo)"/>
+              <path d="m37 423 468-171 134 75-472 180Z" fill="#192d3e" opacity=".22" filter="url(#ambient)"/>
+              <path d="m55 422 432-148 111 57-438 155Z" fill="#233e51" opacity=".23" filter="url(#contact)"/>
+
+              <!-- Линии показывают перенос данных из проекта, без подключения к оборудованию. -->
+              <g class="wire">
+                <path id="w1" d="M254 404v44q0 6 6 10l114 67q8 5 18 1l143-52"/>
+                <path id="w2" d="M292 395v49q0 5 6 9l88 52q8 5 17 1l123-44"/>
+                <path id="w3" d="M329 384v50q0 6 7 10l59 35q8 5 18 1l110-40"/>
+                <path id="w4" d="M389 348v59q0 6 6 10l41 24q8 5 17 1l68-25"/>
+                <path id="w5" d="M456 319v47q0 6 6 10l45 26"/>
+                <path d="m315 520 26 15q8 5 18 1l30-11m30-30 30 18q8 5 18 1l56-21M390 385l41 24q6 4 12 2l19-7" stroke-width="1.1"/>
+                <g fill="#eafffb"><circle cx="314" cy="519" r="4"/><circle cx="463" cy="404" r="4"/><circle cx="421" cy="495" r="3.2"/></g>
+                <g class="current"><use href="#w2"/><use href="#w4" style="animation-delay:-2s"/></g>
+              </g>
+              <g transform="translate(153 249)" font-family="Arial, sans-serif">
+                <!-- DIN-рейка за корпусами, перфорация не проходит сквозь модули. -->
+                <g transform="matrix(1 -.36 0 1 0 0)">
+                  <g transform="translate(-141 -26)">
+                    <rect y="4" width="551" height="86" rx="2" fill="#637885"/>
+                    <rect width="552" height="86" rx="1" stroke="#889daa" fill="url(#metal)"/>
+                    <path d="M0 9h550v11H0zM0 66h550v12H0z" fill="#91a2ae"/>
+                    <path d="M0 8h550M0 22h550M0 77h550" stroke="#f8ffff" stroke-width="2"/>
+                    <path d="M0 14h550M0 67h550" stroke="#718491" stroke-width="2"/>
+                    <rect x="3" y="40" width="545" height="18" transform="translate(0 -6)" fill="url(#holes)"/>
+                  </g>
+                  <path d="M-103-98H342L445 0v217H0l-103-98Z" fill="#101e2b"/>
+                </g>
+                <g transform="matrix(1 .59 0 1 -103 -60.77)">
+                  <rect width="103" height="217" rx="2" fill="url(#side)" stroke="#1b2c39"/>
+                  <rect x="8" y="13" width="77" height="186" rx="1" fill="#263643" stroke="#435465"/>
+                  <rect x="9" y="14" width="74" height="66" transform="translate(1 3)" fill="url(#gills)"/>
+                  <rect x="10" y="132" width="73" height="60" fill="url(#gills)"/>
+                  <path d="M5 84h81m-81 42h81M92 1v215m5-214v213" stroke="#0f1f2c" stroke-width="1.8"/>
+                  <path d="M91 1v215M1 4v207" stroke="#576976"/>
+                  <rect x="18" y="92" width="47" height="26" rx="1" fill="#687c87"/>
+                  <path d="M22 97h38m-38 4h31m-31 4h35m-35 7h20" stroke="#283d4c" stroke-width="1.5"/>
+                  <use href="#screw" x="77" y="105"/>
+                </g>
+                <g transform="matrix(1 -.36 -1 -.59 0 0)">
+                  <rect width="445" height="103" fill="#233342"/>
+                  <rect width="94" height="103" rx="1" fill="url(#top)"/>
+                  <rect x="96" width="132" height="103" rx="1" fill="url(#top)"/>
+                  <path d="M1 12h92m4 0h130M1 83h92m4 0h130" stroke="#3f5262" stroke-width="2"/>
+                  <path d="M1 14h92m4 0h130M1 85h92m4 0h130" stroke="#bac8ce"/>
+                  <rect x="6" y="63" width="81" height="59" transform="translate(0 -46)" fill="url(#slots)"/>
+                  <rect x="102" y="63" width="120" height="59" transform="translate(0 -46)" fill="url(#slots)"/>
+                  <path d="M12 5h69m26 0h110" stroke="#50606b" stroke-width="6"/>
+                  <path d="M11 92h50m46 0h55" stroke="#bfced4" stroke-width="7"/>
+                  <use href="#screw" x="80" y="93"/><use href="#screw" x="215" y="93"/>
+                  <use href="#io-top" x="230"/><use href="#io-top" x="284"/>
+                  <use href="#io-top" x="338"/><use href="#io-top" x="392"/>
+                </g>
+                <g transform="matrix(1 -.36 0 1 0 0)">
+                  <g>
+                    <rect width="94" height="217" rx="1" fill="url(#case)" stroke="#213240"/>
+                    <path d="M1 215V1h92" fill="none" stroke="#90a3b1"/>
+                    <rect x="5" y="6" width="84" height="23" rx="1" fill="#263a4b"/>
+                    <path d="M9 10h38" stroke="#20cbba" stroke-width="3.7"/>
+                    <text x="9" y="24" font-size="8.5" font-weight="bold" fill="#dee7ee">PS  24 V</text>
+                    <rect x="6" y="36" width="82" height="151" rx="1" fill="url(#case)" stroke="#192b3a"/>
+                    <rect x="13" y="43" width="67" height="35" rx="1" fill="#192b3b"/>
+                    <use href="#led" x="19" y="50"/>
+                    <text x="28" y="54" font-size="6.8" fill="#d2e0e6">DC 24 V</text>
+                    <rect x="19" y="61" width="18" height="11" rx="1" fill="#0b1821" stroke="#70828f"/>
+                    <rect x="21" y="62" width="8" height="9" rx=".8" fill="url(#metal)"/>
+                    <path d="M15 90h62m-62 4h41" stroke="#718491" stroke-width="1.5"/>
+                    <rect x="57" y="147" width="24" height="29" rx="1" fill="#142331" stroke="#70848d"/>
+                    <path d="M62 152h14v11H62z" fill="#4a6170"/><path d="M65 154h8" stroke="#abbac2"/>
+                    <rect x="13" y="157" width="30" height="13" rx="1" fill="#8e9da8"/>
+                    <path d="M16 161h23m-23 4h15" stroke="#536779" stroke-width="1.4"/>
+                    <rect x="6" y="195" width="81" height="13" fill="url(#ribs)"/>
+                    <path d="M2 214h90" stroke="#77848e"/>
+                  </g>
+                  <g transform="translate(96)">
+                    <rect width="132" height="217" rx="1" fill="url(#case)" stroke="#102435"/>
+                    <path d="M1 215V1h130" stroke="#99aab3" fill="none"/>
+                    <rect x="5" y="6" width="122" height="23" rx="1" fill="#243647"/>
+                    <path d="M10 10h51" stroke="#18c6b8" stroke-width="3.7"/>
+                    <text x="10" y="24" font-size="9" fill="#e2edf0" font-weight="bold">CPU  315</text>
+                    <text x="121" y="23" font-size="6.5" text-anchor="end" fill="#c4d2d7">PN / DP</text>
+                    <path d="M4 35h124v154H4z" fill="#273949" stroke="#132536"/>
+                    <rect x="10" y="41" width="40" height="73" rx="1" fill="#122534" stroke="#516774"/>
+                    <g font-size="6" fill="#cbdde4">
+                      <text x="25" y="52">SF</text><text x="25" y="63">BF</text><text x="25" y="74">DC5V</text>
+                      <text x="25" y="85">FRCE</text><text x="25" y="96">RUN</text><text x="25" y="107">STOP</text>
+                    </g>
+                    <path d="M15 50h5m-5 11h5m-5 22h5m-5 22h5" stroke="#526571" stroke-width="3"/>
+                    <use href="#led" x="15" y="70"/><use href="#led" x="15" y="92"/>
+                    <rect x="56" y="41" width="66" height="73" rx="1" fill="url(#case)" stroke="#13212d"/>
+                    <path d="M63 51h52" stroke="#102332" stroke-width="8"/>
+                    <path d="M63 55h52" stroke="#82929c" stroke-width="1.2"/>
+                    <path d="M63 65h33m-33 4h25" stroke="#aab9bf" stroke-width="1"/>
+                    <rect x="64" y="78" width="19" height="27" rx="2" fill="#101d2b" stroke="#788995"/>
+                    <rect x="66" y="80" width="15" height="12" rx="1" fill="url(#metal)"/>
+                    <path d="M87 82h20m-20 8h16m-16 8h18" stroke="#c3d0d6" stroke-width="1.8"/>
+                    <rect x="10" y="121" width="112" height="60" rx="1" fill="#162632" stroke="#627988"/>
+                    <path d="M17 130h26m11 0h26m9 0h25" stroke="#7b919b" stroke-width="2"/>
+                    <use href="#port" x="15" y="139"/><use href="#port" x="51" y="139"/>
+                    <path d="M91 141h17l5 4v15l-5 4H91Z" fill="#8ea1ac" stroke="#baced5"/>
+                    <path d="M95 147h13m-13 5h13m-13 5h13" stroke="#29384a" stroke-dasharray="2 2" stroke-width="2.8"/>
+                    <rect x="6" y="195" width="120" height="13" fill="url(#ribs)"/>
+                    <path d="M2 214h128" stroke="#77848e"/>
+                  </g>
+                  <g fill="#e2edf0" font-size="8" font-weight="bold">
+                    <use href="#io" x="230"/><text x="237" y="24">DI 16</text>
+                    <use href="#io" x="284"/><text x="291" y="24">DI 16</text>
+                    <use href="#io" x="338"/><text x="345" y="24">DO 16</text>
+                    <use href="#io" x="392"/><text x="399" y="24">AI 8</text>
+                  </g>
+                  <g fill="none" stroke="#77ffab" stroke-width="5">
+                    <path d="M244 48v3m0 5v3m0 21v3m0 5v3m0 24v3m0 13v3m0 13v3m0 5v3M298 56v3m0 5v3m0 13v3m0 32v3m0 5v3m0 37v3"/>
+                    <path d="M352 48v3m0 21v3m0 5v3m0 48v3m0 21v3m0 5v3M406 48v3m0 5v3m0 13v3m0 21v3"/>
+                    <path d="M298 147v3M406 115v3" stroke="#ffc565"/>
+                  </g>
+                </g>
+              </g>
+
+              <path d="m460 473 161-55 145 77-166 64Z" fill="#1d5e69" opacity=".34" filter="url(#ambient)"/>
+              <path d="m475 479 148-55 133 69-152 57Z" fill="#15796f" opacity=".45" filter="url(#contact)"/>
+              <use href="#sheet" y="63"/><use href="#sheet" y="42"/><use href="#sheet" y="21"/><use href="#sheet"/>
+              <g transform="matrix(1 -.38 1 .51 470 408)">
+                <rect x="13" y="13" width="124" height="109" rx="5" fill="#008377" fill-opacity=".72"/>
+                <text x="75" y="83" text-anchor="middle" fill="#f3fffd" font-family="Arial, sans-serif" font-weight="bold" letter-spacing="-2" font-size="44">RAW</text>
+              </g>
+              <g stroke="#3c5965" fill="none" stroke-width="1.25">
+                <path d="M69 121h116l50 50M526 179l68-68h155M631 380l66-63h62"/>
+                <g fill="white" stroke="#008c7d" stroke-width="1.6">
+                  <circle cx="235" cy="171" r="5"/><circle cx="526" cy="179" r="5"/><circle cx="631" cy="380" r="5"/>
+                </g>
+              </g>
+              <g class="callouts" font-family="Consolas, monospace" font-size="16" letter-spacing=".6" font-weight="bold" fill="#294554">
+                <text x="69" y="110" data-i18n="art.plc">ПЛК</text>
+                <text x="749" y="100" text-anchor="end" data-i18n="art.io">МОДУЛИ I/O</text>
+                <text x="759" y="306" text-anchor="end" data-i18n="art.raw">RAW-ПАКЕТ</text>
+              </g>
+            </svg>
+          </figure>
+        </div>
+      </div>
+      <div class="platforms" role="group" aria-label="Поддерживаемые среды. Откройте описание для каждой" data-i18n-aria="plat.aria">
+        <div class="wrap platform-grid">
+          <button type="button" class="platform" data-dialog="step7" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#classic"/></svg>
+            <span><b>STEP 7 Classic</b><small data-i18n="plat.step7">Блоки AWL/LAD/FBD и сети</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="portal" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#tia"/></svg>
+            <span><b>TIA Portal</b><small data-i18n="plat.portal">Программы ПЛК, теги и HMI</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="drives" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#starter"/></svg>
+            <span><b>Siemens STARTER</b><small data-i18n="plat.drives">Приводы SINAMICS и BICO</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="winccflex" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#winccflex-icon"/></svg>
+            <span><b>WinCC flexible 2008</b><small data-i18n="plat.winccflex">Панели .hmi, теги, аварии и VBS</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section wrap" id="workflow" aria-labelledby="process-title">
+      <p class="eyebrow" data-i18n="flow.eyebrow">Как работает</p>
+      <h2 id="process-title" data-i18n="flow.title">От проекта до библиотеки</h2>
+      <ol class="steps">
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#folder"/></svg>01</div>
+          <h3 data-i18n="flow.s1t">Выберите проект</h3>
+          <p data-i18n="flow.s1p">Укажите файл или папку. Экспортер определит состав проекта и покажет, готова ли установленная среда Siemens к выгрузке.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#jobs"/></svg>02</div>
+          <h3 data-i18n="flow.s2t">Запустите очередь</h3>
+          <p data-i18n="flow.s2p">Координатор передаст задание адаптеру нужной среды. В окне «Очередь выгрузки» видны текущий этап, ход выгрузки и причины остановки.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#cube"/></svg>03</div>
+          <h3 data-i18n="flow.s3t">Проверьте RAW</h3>
+          <p data-i18n="flow.s3p">RAW — сохранённая версия выгрузки. В квитанции зафиксирован результат, а по контрольным суммам SHA-256 можно проверить файлы.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#books"/></svg>04</div>
+          <h3 data-i18n="flow.s4t">Изучайте офлайн</h3>
+          <p data-i18n="flow.s4p">Откройте блоки, приводы и PDF в библиотеке. Сравните две версии или соберите поисковый индекс для выбранных проектов.</p>
+        </li>
+      </ol>
+      <details class="pack">
+        <summary><svg class="icon net" aria-hidden="true"><use href="#tree"/></svg><span data-i18n="flow.packQ">Как ПЛК и приводы из одного проекта попадают в общую систему?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+        <div class="answer">
+          <div class="map" role="group" aria-label="Пример выгрузки проекта с ПЛК и приводами" data-i18n-aria="flow.mapAria">
+            <div><b data-i18n="flow.m1b">Линия.s7p</b><small data-i18n="flow.m1s">ПЛК + приводы</small></div>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+            <div><b data-i18n="flow.m2b">Два задания</b><small data-i18n="flow.m2s">Classic и STARTER</small></div>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+            <section class="twins" aria-label="Два самостоятельных пакета" data-i18n-aria="flow.m3aria">
+              <div><b>Project Pack</b><small data-i18n="flow.m3a">Версии RAW контроллера</small></div>
+              <div><b>Project Pack</b><small data-i18n="flow.m3b">Версии RAW приводов</small></div>
+            </section>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+            <div><b>System Pack</b><small data-i18n="flow.m4s">Общее дерево системы</small></div>
+          </div>
+          <p data-i18n="flow.packA">Для интегрированного проекта .s7p можно выбрать ПЛК, приводы STARTER и панели WinCC flexible в любом сочетании — каждый адаптер создаёт свой Project Pack. Система System Pack связывает пакеты без копирования файлов. Автосвязь по одному пути .s7p создаётся автоматически, когда компоненты однозначны и нет противоречий в контрольных суммах; при неоднозначности выбор остаётся за инженером.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="section demo" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="demo.eyebrow">Интерактивное демо</p>
+        <h2 id="demo-title" data-i18n="demo.title">Одна линия, четыре задачи</h2>
+        <div class="demo-grid">
+          <div>
+            <div class="use-cases" data-switch role="group" aria-label="Задачи инженера" data-i18n-aria="demo.casesAria">
+              <button class="case" aria-pressed="true" aria-controls="inspect">
+                <svg class="icon" aria-hidden="true"><use href="#cube"/></svg><span data-i18n="demo.c1t">Просмотр RAW</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"/></svg>
+                <small data-i18n="demo.c1d">Откройте паспорт привода и сверьте номиналы двигателя с таблицей параметров из сохранённой выгрузки.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="comparison">
+                <svg class="icon" aria-hidden="true"><use href="#compare"/></svg><span data-i18n="demo.c2t">Сравнение версий</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"/></svg>
+                <small data-i18n="demo.c2d">Сравните уставки в двух версиях STARTER. Переключитесь на исходные строки, чтобы проверить разницу в файлах.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="find">
+                <svg class="icon" aria-hidden="true"><use href="#search"/></svg><span data-i18n="demo.c3t">Поиск по индексу</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"/></svg>
+                <small data-i18n="demo.c3d">Найдите один сигнал в коде ПЛК, на экране оператора и на странице схемы. У каждого результата виден источник.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="ai">
+                <svg class="icon" aria-hidden="true"><use href="#chat"/></svg><span data-i18n="demo.c4t">Экспорт для ИИ</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"/></svg>
+                <small data-i18n="demo.c4d">Выберите формат для чата. Экспортер готовит локальные файлы по выбранному снимку индекса. Вы решаете, куда их передать.</small>
+              </button>
+            </div>
+            <p class="case-text"></p>
+          </div>
+          <div class="window">
+            <div class="titlebar"><svg aria-hidden="true"><use href="#brand"/></svg><b style="font-weight:600" data-i18n="demo.winTitle">Линия подачи</b><span data-i18n="demo.winSub">Макет · Учебные данные</span></div>
+            <article id="inspect" class="demo-panel" aria-label="Просмотр данных привода" data-i18n-aria="demo.p1Aria">
+              <div class="panel-head">
+                <h3 data-i18n="demo.p1Title">Привод конвейера</h3>
+                <div class="switch" data-switch role="group" aria-label="Представление привода" data-i18n-aria="demo.p1SwAria">
+                  <button aria-pressed="true" aria-controls="passport" data-i18n="demo.p1B1">Паспорт</button>
+                  <button aria-pressed="false" aria-controls="source" data-i18n="demo.p1B2">Исходный CSV</button>
+                </div>
+              </div>
+              <div id="passport">
+                <div class="device">
+                  <svg class="icon" aria-hidden="true"><use href="#starter"/></svg>
+                  <div><b>SINAMICS G120C</b><p data-i18n="demo.devSub">Двигатель M1 · STARTER · Версия 01</p></div>
+                </div>
+                <dl class="specs">
+                  <div><dt data-i18n="demo.sp1k">Мощность</dt><dd data-i18n="demo.sp1v">4 кВт</dd></div>
+                  <div><dt data-i18n="demo.sp2k">Напряжение</dt><dd data-i18n="demo.sp2v">400 В</dd></div>
+                  <div><dt data-i18n="demo.sp3k">Частота</dt><dd data-i18n="demo.sp3v">50 Гц</dd></div>
+                  <div><dt data-i18n="demo.sp4k">Скорость</dt><dd data-i18n="demo.sp4v">1 450 об/мин</dd></div>
+                  <div><dt data-i18n="demo.sp5k">Время разгона</dt><dd data-i18n="demo.sp5v">5 с</dd></div>
+                  <div><dt data-i18n="demo.sp6k">Время торможения</dt><dd data-i18n="demo.sp6v">4 с</dd></div>
+                </dl>
+              </div>
+              <div id="source" hidden>
+                <p class="sub" data-i18n="demo.csvSub">DRIVE_PARAMS.csv · Версия 01 · Выбранные столбцы</p>
+                <pre class="code">Parameter,Index,Value,Unit
+p307,0,4,kW
+p304,0,400,Vrms
+p310,0,50,Hz
+p311,0,1450,rpm
+p1120,0,5,s
+p1121,0,4,s
+p1082,0,1500,rpm</pre>
+              </div>
+            </article>
+            <article id="comparison" class="demo-panel" aria-label="Сравнение двух выгрузок" data-i18n-aria="demo.p2Aria" hidden>
+              <div class="panel-head">
+                <h3 data-i18n="demo.p2Title">Сравнение RAW</h3>
+                <div class="switch" data-switch role="group" aria-label="Режим сравнения" data-i18n-aria="demo.p2SwAria">
+                  <button aria-pressed="true" aria-controls="semantic" data-i18n="demo.p2B1">По параметрам</button>
+                  <button aria-pressed="false" aria-controls="lines" data-i18n="demo.p2B2">По строкам</button>
+                </div>
+              </div>
+              <p class="sub" data-i18n="demo.p2Sub">Привод конвейера · Версия 01 → 02 · Вторая выгрузка неполная</p>
+              <div id="semantic">
+                <table class="delta">
+                  <thead><tr><th data-i18n="demo.th1">Параметр</th><th data-i18n="demo.th2">Было</th><th data-i18n="demo.th3">Стало</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>p1120</code> <span data-i18n="demo.r1n">Разгон</span></td><td data-i18n="demo.r1a">5 с</td><td data-i18n="demo.r1b">8 с</td></tr>
+                    <tr><td><code>p1121</code> <span data-i18n="demo.r2n">Торможение</span></td><td data-i18n="demo.r2a">4 с</td><td data-i18n="demo.r2b">4 с</td></tr>
+                    <tr><td><code>p1082</code> <span data-i18n="demo.r3n">Макс. скорость</span></td><td data-i18n="demo.r3a">1 500 об/мин</td><td class="warn" data-i18n="demo.r3b">? Не выгружено</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="lines" hidden>
+                <pre class="code">  Parameter,Index,Value,Unit
+<span class="old">− p1120,0,5,s</span>
+<span class="new">+ p1120,0,8,s</span>
+  p1121,0,4,s
+<span class="old">− p1082,0,1500,rpm</span></pre>
+              </div>
+              <p class="note" data-i18n="demo.p2Note">Время разгона выросло на 3 с. Строка p1082 отсутствует во второй выгрузке. Подтвердить удаление параметра по этим данным нельзя.</p>
+            </article>
+            <article id="find" class="demo-panel" aria-label="Поиск по учебному снимку" data-i18n-aria="demo.p3Aria" hidden>
+              <div class="panel-head"><h3 data-i18n="demo.p3Title">Поисковый индекс</h3><span class="sub" data-i18n="demo.p3Sub">Учебный снимок · 5 объектов</span></div>
+              <label class="search">
+                <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
+                <input type="search" id="query" aria-label="Поиск по демонстрационным объектам" data-i18n-aria="demo.qAria" value="Motor_M1" autocomplete="off" placeholder="Имя сигнала или параметр" data-i18n-ph="demo.qPh">
+              </label>
+              <div class="row queries"><span data-i18n="demo.qTry">Примеры</span> <button>Motor_M1</button><button>p1120</button><button>HMI</button></div>
+              <div aria-live="polite">
+                <ul class="files" id="hits">
+                  <li><b class="format">PLC</b><span data-i18n-html="demo.h1">Motor_M1 · Управление конвейером<small>STEP 7 Classic · FB12.awl · Версия 01</small></span></li>
+                  <li><b class="format">HMI</b><span data-i18n-html="demo.h2">Motor_M1 · Индикация пуска<small>TIA Portal · Экран «Подача» · Версия 01</small></span></li>
+                  <li><b class="format">PDF</b><span data-i18n-html="demo.h3">Motor_M1 · Обозначение на схеме<small>Схема конвейера.pdf · Редакция 02 · Страница 7</small></span></li>
+                  <li hidden><b class="format">Drive</b><span data-i18n-html="demo.h4">p1120 · Время разгона<small>STARTER · DRIVE_PARAMS.csv · Версия 01</small></span></li>
+                  <li hidden><b class="format">HMI</b><span data-i18n-html="demo.h5">Line_Ready · Готовность линии<small>TIA Portal · Таблица тегов · Версия 01</small></span></li>
+                </ul>
+                <p class="empty" hidden data-i18n="demo.empty">Совпадений нет. Очистите запрос, чтобы увидеть все пять объектов.</p>
+              </div>
+            </article>
+            <article id="ai" class="demo-panel" aria-label="Формат выгрузки для чата" data-i18n-aria="demo.p4Aria" hidden>
+              <div class="panel-head">
+                <h3>AI Knowledge Pack</h3>
+                <div class="switch" data-switch role="group" aria-label="Формат набора файлов" data-i18n-aria="demo.p4SwAria">
+                  <button aria-pressed="true" aria-controls="full" data-i18n="demo.p4B1">По разделам</button>
+                  <button aria-pressed="false" aria-controls="light" data-i18n="demo.p4B2">Один файл</button>
+                </div>
+              </div>
+              <div id="full">
+                <p class="sub" data-i18n="demo.p4Sub1">Примеры разделов пакета для ИИ-чата</p>
+                <ul class="files">
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span data-i18n="demo.f1">01_ЖЕЛЕЗО_ПРИВОДА_СЕТЬ.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span data-i18n="demo.f2">03_ЛОГИКА_ПЛК.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span data-i18n="demo.f3">05b_ПРИВОДА_STARTER.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span data-i18n="demo.f4">07_HMI_ЭКРАНЫ_И_СКРИПТЫ.md</span></li>
+                </ul>
+              </div>
+              <div id="light" hidden>
+                <p class="sub" data-i18n="demo.p4Sub2">Один документ Markdown с оглавлением</p>
+                <ul class="files">
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"/></svg><span data-i18n-html="demo.fSingle">Линия подачи.md<small>Оборудование, логика, приводы, HMI и текст схем</small></span></li>
+                </ul>
+              </div>
+              <p class="note" data-i18n="demo.p4Note">Состав зависит от выбранного снимка. Отчёт о покрытии показывает пропуски и объекты, сохранённые от прошлых версий.</p>
+            </article>
+            <div class="statusbar"><svg class="icon" aria-hidden="true"><use href="#books"/></svg><span data-i18n="demo.statusLib">Инженерная библиотека</span> <span aria-hidden="true">/</span> <span id="demo-path">Просмотр RAW</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Хронология на 22.12.2026. Ноябрь до Git — JOURNAL_BODY и STATUS из 277dc42.
+         Поздние этапы — история Git, STATUS.md, UI_CHANGELOG.md, WINCC_FLEXIBLE_RU.md и UI_UX_ROADMAP.md.
+         Только у последнего завершённого этапа находятся id="current" и класс today.
+         Обсуждаемые направления хранятся отдельно в #plans и связанных template. -->
+    <section class="section wrap timeline-grid" id="roadmap" aria-labelledby="history-title">
+      <div class="timeline-intro">
+        <p class="eyebrow" data-i18n="rm.eyebrow">История и планы</p>
+        <h2 id="history-title" data-i18n="rm.title">Дорожная карта</h2>
+        <p data-i18n="rm.intro">Что уже работает в Factory Exporter и что обсуждаем дальше. Состояние на 22 декабря 2026&nbsp;года.</p>
+        <div class="switch" id="filter" role="group" aria-label="Этапы дорожной карты" data-i18n-aria="rm.filterAria">
+          <button data-filter="all" aria-pressed="true" data-i18n="rm.fAll">Все этапы</button>
+          <button data-filter="done" aria-pressed="false" data-i18n="rm.fDone">Готово</button>
+          <button data-filter="plan" aria-pressed="false" data-i18n="rm.fPlan">В планах</button>
+        </div>
+      </div>
+      <div class="roadmap-body" aria-live="polite">
+        <ol class="history" data-stage="done">
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m1d">10–11 ноября 2026</span>
+                <span data-i18n="rm.m1t">Выгрузка через SIMATIC Manager</span>
+                <span class="summary" data-i18n="rm.m1s">Восстановили выгрузку блоков STEP 7 Classic из Windows-приложения. В результатах видны доступные исходники и защищённые блоки.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m1a">В первых проверках сверяли файлы AWL, сохранённые исходники SCL и квитанции. На имитации сбоя проверили, как очередь восстанавливается после остановки процесса.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m2d">17 ноября 2026</span>
+                <span data-i18n="rm.m2t">TIA Portal в общей очереди</span>
+                <span class="summary" data-i18n="rm.m2s">Проверили выгрузку проектов TIA Portal V17 через Openness. Получили данные ПЛК и операторских панелей.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m2a">Проверки показали зависимость от состава установленной среды. Например, для открытия части проектов требовался компонент Startdrive. Поэтому информация о готовности среды и результат конкретной попытки показываются отдельно.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m3d">20–21 ноября 2026</span>
+                <span data-i18n="rm.m3t">Инженерная библиотека</span>
+                <span class="summary" data-i18n="rm.m3s">Появились Project Pack и System Pack, просмотр RAW, редакции PDF и перенос пакетов через ZIP.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m3a">В разделах «Проекты» и «Очередь выгрузки» инженер получил фильтры, ручную очередь и историю попыток. В версии 0.5.7 библиотека уже связывала выбранные версии с отдельным поисковым индексом.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m4d">29–30 ноября 2026</span>
+                <span data-i18n="rm.m4t">Управление версиями</span>
+                <span class="summary" data-i18n="rm.m4s">В библиотеке появилась возможность удалить отдельную версию RAW или весь пакет проекта и выбрать, нужно ли очищать файлы на диске.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m4a">29 ноября в Git зафиксировали исходное состояние UX 06b. Уже на следующий день к операциям с библиотекой добавили раздельное управление записями каталога и файлами выгрузки.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m5d">1–2 декабря 2026</span>
+                <span data-i18n="rm.m5t">Переносимость и доступ для ИИ</span>
+                <span class="summary" data-i18n="rm.m5s">Отделили рабочие данные от программы. Добавили AI Knowledge Pack v4 и сервер MCP для чтения библиотеки.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m5a">Локальный проект можно выгружать без реестра оборудования. Для работы с ИИ можно собрать файлы для чата или подключить совместимый клиент к проверенному снимку индекса через MCP.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m6d">5–7 декабря 2026</span>
+                <span data-i18n="rm.m6t">Обновлённое рабочее окно</span>
+                <span class="summary" data-i18n="rm.m6s">Перестроили навигацию, очередь и просмотр RAW. В PDF поиск переехал в боковую панель, в редакторе AWL появилась подсветка сетей.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m6a">В интерфейсе доступны светлая, тёмная и контрастная темы. Инспектор задания показывает этап сбоя, код и возможные действия. В библиотеке можно перейти от версии к исходным файлам.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m7d">8–10 декабря 2026</span>
+                <span data-i18n="rm.m7t">Приводы SINAMICS в STARTER</span>
+                <span class="summary" data-i18n="rm.m7s">Для интегрированного проекта .s7p появился выбор между ПЛК, приводами и обоими компонентами. В RAW доступны паспорта и топология приводов.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m7a">После проверки 32-битного COM адаптер STARTER работает с изолированной копией проекта. Параметры, связи BICO и доступные схемы DCC можно просматривать и включать в пакет для ИИ-чата.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m8d">13 декабря 2026</span>
+                <span data-i18n="rm.m8t">Проверка изменений и пропусков</span>
+                <span class="summary" data-i18n="rm.m8s">Сравнение STARTER отличает изменённую уставку от служебного поля. Отсутствие строки в неполной версии получает отдельную отметку.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m8a">Дубликаты ключей показаны как конфликты. Для чата и MCP проверяется покрытие снимка, а неоднозначные пары Classic и STARTER требуют ручного подтверждения. Завершена ручная приёмка интерфейса UX 07.1–07.8b.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m9d">13–14 декабря 2026</span>
+                <span data-i18n="rm.m9t">Выгрузка WinCC flexible 2008</span>
+                <span class="summary" data-i18n="rm.m9s">Поддержка автономных .hmi и встроенных панелей HmiEs в .s7p: экраны, теги, аварии, текстовые списки и VBScript без запуска WinCC flexible.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m9a">Локальный SQL Server 2014 читает изолированную копию БД в режиме READ_ONLY, а декодер Python разбирает свойства и записи NRBF. Просмотр RAW, семантическое сравнение по GUID, поисковый индекс, экспорт для чата и MCP поддерживают панели WinCC flexible. 22 декабря 2026 завершены исправления по итогам реальных прогонов и приёмка Windows GUI.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date" data-i18n="rm.m10d">17 декабря 2026</span>
+                <span data-i18n="rm.m10t">Схемы LAD и FBD для STEP 7 Classic</span>
+                <span class="summary" data-i18n="rm.m10s">В просмотр RAW добавлен офлайн-разбор сетей AWL/STL и векторная лента схем LAD и FBD прямо в окне программы.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m10a">Все сети блока отображаются единым потоком со сворачиванием, фильтром, масштабом и подсветкой повторяющихся операндов. Комментарии не в UTF-8 автоматически декодируются в CP1251/CP1252, а неграфические сети выводят исходный AWL на месте.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date" data-i18n-html="rm.m11d">22 декабря 2026 <b>Текущее состояние</b></span>
+                <span data-i18n="rm.m11t">5 языков интерфейса, мастер ZIP и открытый релиз v0.6.0</span>
+                <span class="summary" data-i18n="rm.m11s">Добавлены 5 языков интерфейса (RU / EN / DE / 中文 / ES) с автоопределением и терминами Siemens, завершён этап UX 07.9 (перенос ZIP) и подготовлен учебный пакет для GitHub.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n="rm.m11a">Переключатель языка в один клик обновляет интерфейс и терминологию ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP). При проверке ZIP-архива карточки цветом различают новый проект, совпадение, совпадение по имени и конфликт ID во всех темах. Синтетический учебный архив DemoLine_01 позволяет попробовать все режимы без установленного софта Siemens.</p>
+            </details>
+          </li>
+        </ol>
+        <section id="plans" data-stage="plan" aria-labelledby="plans-title">
+          <div class="plans-head">
+            <h3 id="plans-title" data-i18n="plans.title">Направления развития</h3>
+            <span class="proposed" data-i18n="plans.badge">На обсуждении</span>
+          </div>
+          <p class="plans-note" data-i18n="plans.note">Шесть предложений для следующих версий. Очерёдность и сроки пока открыты.</p>
+          <div class="directions">
+            <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p1t">Интеграция WinCC Classic / V7</b>
+              <span data-i18n="plans.p1d">Расширить поддержку HMI после WinCC flexible 2008 на самостоятельные SCADA-проекты WinCC Classic / V7.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-github" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#git"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p2t">Открытый релиз на GitHub</b>
+              <span data-i18n="plans.p2d">Опубликовать исходники, инструкцию по запуску и форму для обратной связи.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#versions"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p3t">Резервные копии ПЛК</b>
+              <span data-i18n="plans.p3d">Получать копии с контроллеров, вести историю версий и задавать правила хранения.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-tia" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#meter"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p4t">Оптимизация TIA Portal</b>
+              <span data-i18n="plans.p4d">Измерить, на что уходят время и место, и дать инженеру выбор состава выгрузки.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-reliability" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#settings"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p5t">Надёжность выгрузки</b>
+              <span data-i18n="plans.p5d">Настраивать проверки и устранять типовые причины сбоев прямо в окне задания.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-signal" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#route"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b data-i18n="plans.p6t">Сквозная навигация</b>
+              <span data-i18n="plans.p6d">Проследить путь сигнала от листа схемы до блока ПЛК, экрана HMI и привода.</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section faq" aria-labelledby="faq-title" id="questions">
+      <div class="wrap timeline-grid">
+        <div>
+          <p class="eyebrow" data-i18n="faq.eyebrow">Вопросы и ответы</p>
+          <h2 id="faq-title" data-i18n="faq.title">Перед началом работы</h2>
+        </div>
+        <div>
+          <details>
+            <summary><span data-i18n="faq.q1">На каком компьютере нужен Siemens?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+            <p class="answer" data-i18n="faq.a1">Для выгрузки понадобится Windows и установленная среда, совместимая с проектом. Для просмотра уже сохранённых результатов достаточно Factory Exporter и библиотеки на другом ПК. Доступность конкретных объектов зависит от версии проекта, установленных компонентов и ограничений доступа.</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.q2">Нужно ли подключаться к рабочему ПЛК?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+            <p class="answer" data-i18n="faq.a2">Нет. Экспортер читает сохранённые проекты офлайн. Он не выполняет сохранение проекта, компиляцию или загрузку программы в контроллер. Данные в библиотеке отражают версию проекта на момент выгрузки. Фактическое состояние оборудования может отличаться.</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.q3">Как узнать, все ли данные получены?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+            <p class="answer" data-i18n="faq.a3">Проверьте квитанцию и отчёт задания. Контрольная сумма подтверждает целостность конкретного файла. Полнота выгрузки оценивается отдельно. Например, при ошибке разбора части XML в STARTER доступные данные могут получить статус PARTIAL с перечнем затронутых устройств.</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.q4">Как добавить схемы и перенести библиотеку?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+            <p class="answer" data-i18n="faq.a4">Свяжите PDF с проектом или системой. Для сканов можно вручную запустить распознавание текста при наличии Tesseract. Мастер переноса упакует выбранные RAW и редакции PDF в ZIP. Поисковый индекс хранится отдельно, после импорта его можно собрать заново.</p>
+          </details>
+          <details>
+            <summary><span data-i18n="faq.q5">Как связаны поисковый индекс, ИИ-чат и MCP?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg></summary>
+            <p class="answer" data-i18n="faq.a5">Поисковый индекс — локальный снимок выбранных версий RAW и документов на базе SQLite FTS5. Из него экспортер формирует файлы для ИИ-чата. Через MCP совместимый клиент может искать и читать объекты с указанием источника. У сервера MCP нет операций записи в библиотеку.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap bottom">
+      <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
+      <p data-i18n="footer.meta">Windows · v0.6.0 · RU / EN / DE / 中文 / ES · 22 декабря 2026</p>
+      <a class="up" href="#overview"><span data-i18n="footer.top">Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+    </div>
+  </footer>
+
+  <dialog aria-labelledby="info-title">
+    <button class="dismiss" aria-label="Закрыть" data-i18n-aria="dlg.close" autofocus><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    <div class="dialog-body"></div>
+  </dialog>
+  <template id="step7">
+    <p class="eyebrow">SIMATIC Manager</p>
+    <h2>STEP 7 Classic</h2>
+    <p><b>Что понадобится.</b> Проект .s7p и установленная среда STEP 7 с доступом через COM. В «Проектах» можно прочитать список SIMATIC Manager и проверить готовность источника.</p>
+    <p><b>Что увидите.</b> Дерево программ, исходники AWL со схемами LAD и FBD, символы, конфигурацию стоек и модулей, подсети и соединения NetPro. Для блока без исходного текста виден статус из описи.</p>
+    <a class="action primary" href="#workflow">Этапы выгрузки <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+  </template>
+  <template id="portal">
+    <p class="eyebrow">Openness</p>
+    <h2>TIA Portal</h2>
+    <p><b>Что понадобится.</b> Совместимая версия TIA Portal и доступ к Openness. Экспортер проверяет установленную среду. Для отдельного проекта могут потребоваться дополнительные компоненты Siemens.</p>
+    <p><b>Что увидите.</b> Сети программных блоков, интерфейсы и вызовы, поля DB и UDT, теги и события HMI. Когда в XML есть координаты элементов, можно увидеть схему экрана оператора.</p>
+    <a class="action primary" href="#demo" data-show="find">Пример поиска <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+  </template>
+  <template id="drives">
+    <p class="eyebrow">SINAMICS</p>
+    <h2>Siemens STARTER</h2>
+    <p><b>Что понадобится.</b> Проект .s7p, STARTER с 32-битным COM и Windows PowerShell x86. Выгрузка работает с изолированной копией. Для режима «Только приводы» достаточно проверенной среды STARTER.</p>
+    <p><b>Что увидите.</b> Паспорт привода и двигателя, параметры, топологию, связи сигналов BICO и доступные схемы DCC. Исходные XML сохраняются для сверки.</p>
+    <a class="action primary" href="#demo" data-show="inspect">К паспорту привода <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+  </template>
+  <template id="winccflex">
+    <p class="eyebrow">HMI · SQL Server</p>
+    <h2>WinCC flexible 2008</h2>
+    <p><b>Что понадобится.</b> Автономный проект .hmi или интегрированный контейнер .s7p с папкой HmiEs и локальный экземпляр SQL Server (например, WINCCPLUSMIG2014). Сама среда WinCC flexible для выгрузки не запускается.</p>
+    <p><b>Что увидите.</b> Схемы и элементы экранов, теги и связи ПЛК, дискретные и аналоговые аварии, текстовые списки и декодированные скрипты VBScript. Поддержаны сравнение по GUID, поисковый индекс, экспорт для ИИ-чата и MCP.</p>
+    <a class="action primary" href="#workflow">Этапы выгрузки <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+  </template>
+  <!-- Карточки предложений описывают желаемые сценарии. Они не запускают адаптеры
+       и не меняют настройки установленного приложения. -->
+  <template id="plan-wincc">
+    <p class="eyebrow">На обсуждении · SCADA</p>
+    <h2>Интеграция WinCC Classic / V7</h2>
+    <p>Сейчас библиотека уже выгружает данные HMI из TIA Portal и WinCC flexible 2008. Следующий возможный шаг — поддержать самостоятельные SCADA-проекты WinCC Classic / V7 на всём пути от выбора исходника до сравнения версий.</p>
+    <p>Сначала определим целевые версии WinCC V7 и проверим, какие мнемосхемы, теги, сообщения и скрипты доступны для безопасной офлайн-выгрузки. Для каждой версии покажем полученные данные и пробелы.</p>
+    <p class="example"><b>Пример работы</b>Инженер добавляет SCADA-проект WinCC в очередь, связывает результат с ПЛК в System Pack и находит тег в индексе. Из результата поиска он открывает исходную мнемосхему в сохранённой версии.</p>
+  </template>
+  <template id="plan-github">
+    <p class="eyebrow">На обсуждении · Публикация</p>
+    <h2>Открытый релиз на GitHub</h2>
+    <p>Подготовить открытый репозиторий с исходниками, лицензией, перечнем совместимых сред и учебным примером. Путь от установки до просмотра примера проверим на чистом компьютере.</p>
+    <p>Публичная история должна содержать только проверенные материалы. Рабочие проекты, выгрузки, журналы и локальные настройки останутся за пределами репозитория.</p>
+    <p class="example"><b>Обратная связь</b>В GitHub Issues можно будет сообщить версию среды, этап сбоя и шаги для его повторения без отправки производственного проекта.</p>
+  </template>
+  <template id="plan-backup">
+    <p class="eyebrow">На обсуждении · Архив</p>
+    <h2>Резервные копии ПЛК</h2>
+    <p>Сегодня RAW формируется из сохранённого проекта. Для копий непосредственно с контроллера предлагаем отдельный раздел с историей по каждому ПЛК.</p>
+    <p>У каждой копии будут дата, источник, состав и комментарий. Инженер сможет закрепить нужную версию, выбрать место хранения и задать срок хранения остальных копий.</p>
+    <p class="example"><b>Что важно проверить</b>Для каждого семейства ПЛК нужно отдельно подтвердить доступный состав копии и пригодность для восстановления. До такой проверки статус восстановления останется неизвестным.</p>
+  </template>
+  <template id="plan-tia">
+    <p class="eyebrow">На обсуждении · TIA Portal</p>
+    <h2>Состав выгрузки TIA Portal</h2>
+    <p>Измерить время выгрузки, число файлов и объём для каждой группы объектов. Выяснить, какие данные нужны просмотру RAW, сравнению версий, поиску и экспорту для ИИ.</p>
+    <p>По результатам предложить полный и компактный профили. В квитанции отдельно показать группы, которые инженер исключил сам, и объекты, которые не удалось получить.</p>
+    <p class="example"><b>Как оценим выигрыш</b>Сравним оба профиля на одних и тех же проектах. Проверим, сколько времени и места удалось сэкономить и какие возможности остались доступны.</p>
+  </template>
+  <template id="plan-reliability">
+    <p class="eyebrow">На обсуждении · Очередь выгрузки</p>
+    <h2>Надёжность выгрузки</h2>
+    <p>Для частых сбоев показать причину и доступное действие в окне задания. Например, увеличить время ожидания, выбрать другую временную папку или повторить проблемный этап. Удачные настройки можно сохранить для проекта.</p>
+    <p>Предлагаем дать инженеру выбор, когда проверять полноту, повторно сверять контрольные суммы и оценивать актуальность исходника. Защита оригинала сохранится во всех режимах.</p>
+    <p class="example"><b>Пример результата</b>Выгрузка сохранена. Два объекта недоступны. Повторная сверка SHA-256 отложена. Актуальность исходника не проверялась.</p>
+  </template>
+  <template id="plan-signal">
+    <p class="eyebrow">На обсуждении · Библиотека</p>
+    <h2>Сквозная навигация</h2>
+    <p>Связать объекты из разных проектов одной системы. Из каждого звена можно будет перейти к исходному файлу, конкретной версии блока или странице документа.</p>
+    <p>Адреса, явные ссылки и привязки помогут подтвердить связь. Совпадения только по имени покажем отдельно, чтобы инженер мог проверить их вручную.</p>
+    <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно будет перейти к объекту привода.</p>
+  </template>
+  <template id="latest">
+    <p class="eyebrow">22 декабря 2026</p>
+    <h2>Что нового</h2>
+    <p><b>5 языков интерфейса (RU / EN / DE / 中文 / ES).</b> Автоопределение языка системы, переключатель в боковой панели и в настройках, локализованные вкладки ПЛК (AWL/LAD/FBD, STL/LAD/FBD, AWL/KOP/FUP) и единые отраслевые термины.</p>
+    <p><b>WinCC flexible 2008.</b> Выгрузка автономных .hmi и панелей HmiEs в .s7p через изолированную копию SQL, просмотр экранов, тегов, аварий и VBS, сравнение по GUID, поиск и MCP. Исправления и приёмка Windows GUI завершены.</p>
+    <p><b>Схемы LAD и FBD в STEP 7 Classic.</b> Офлайн-разбор AWL/STL и векторная лента сетей со сворачиванием, фильтром, масштабированием и автоопределением кодировки комментариев.</p>
+    <p><b>Мастер переноса ZIP (UX 07.9).</b> Цветовые метки категорий импорта (новый проект, совпадение, совпало имя, конфликт ID) и компактные шапки во всех темах.</p>
+    <a class="action primary" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+  </template>
+  <script>
+    /* Все действия ограничены текущим документом. Нет запросов к проектам, диску или сети. */
+    const EN = {
+      _title: 'Factory Exporter — Offline Siemens Engineering Library',
+      _desc: 'Offline export of STEP 7 Classic, TIA Portal, Siemens STARTER, and WinCC flexible 2008 projects into a portable engineering library. Interactive overview, version compare, and roadmap.',
+      skip: 'Skip to content',
+      'nav.aria': 'Presentation sections',
+      'nav.overview': 'Overview',
+      'nav.workflow': 'How it works',
+      'nav.demo': 'Features',
+      'nav.roadmap': 'Roadmap',
+      'nav.news': 'What’s new',
+      'nav.menu': 'Menu',
+      'lang.aria': 'Page language',
+      'hero.eyebrow': 'For Industrial Automation Engineers',
+      'hero.intro': 'Export Siemens projects into a unified offline engineering library. Search signals, compare versions, and inspect schematics without Siemens installed.',
+      'hero.ctaDemo': 'Try interactive demo',
+      'hero.ctaFlow': 'How it works',
+      'hero.langs': 'RU · EN · DE · 中文 · ES',
+      'hero.date': 'December 22, 2026',
+      'art.title': 'From PLC project to verified RAW pack',
+      'art.descr': 'PLC rack with CPU and I/O modules. Teal data paths lead from the rack to a stack of files representing an offline read-only project export.',
+      'art.plc': 'PLC',
+      'art.io': 'I/O MODULES',
+      'art.raw': 'RAW PACK',
+      'plat.aria': 'Supported environments. Open details for each',
+      'plat.step7': 'STL/LAD/FBD blocks & networks',
+      'plat.portal': 'PLC programs, tags & HMI',
+      'plat.drives': 'SINAMICS drives & BICO',
+      'plat.winccflex': '.hmi panels, tags, alarms & VBS',
+      'flow.eyebrow': 'How it works',
+      'flow.title': 'From project to library',
+      'flow.s1t': 'Pick a project',
+      'flow.s1p': 'Point to a project file or folder. The exporter detects its components and checks whether the installed Siemens environment is ready.',
+      'flow.s2t': 'Run the export queue',
+      'flow.s2p': 'The coordinator hands each job to its environment adapter. The Export Queue shows the active stage, progress, and any stop reasons.',
+      'flow.s3t': 'Verify the RAW snapshot',
+      'flow.s3p': 'RAW is a saved immutable export version. Every run writes a receipt with SHA-256 digests so you can verify file integrity anytime.',
+      'flow.s4t': 'Browse offline anywhere',
+      'flow.s4p': 'Open PLC blocks, drive passports, HMI screens, and PDFs on any Windows PC. Compare versions or build a local Search Index.',
+      'flow.packQ': 'How do PLCs, drives, and panels from one project form a single system?',
+      'flow.mapAria': 'Example export of an integrated project with PLC and drives',
+      'flow.m1b': 'Line_01.s7p',
+      'flow.m1s': 'PLC + drives',
+      'flow.m2b': 'Two export jobs',
+      'flow.m2s': 'Classic & STARTER',
+      'flow.m3aria': 'Two independent packs',
+      'flow.m3a': 'PLC RAW versions',
+      'flow.m3b': 'Drive RAW versions',
+      'flow.m4s': 'Unified system tree',
+      'flow.packA': 'For an integrated .s7p project you can pick PLC, STARTER drives, and WinCC flexible panels in any combination — each adapter creates its own verified Project Pack. A System Pack links those packs without duplicating files. Auto-linking by shared .s7p path runs only when components are unambiguous with matching hashes; otherwise the engineer stays in control.',
+      'demo.eyebrow': 'Interactive demo',
+      'demo.title': 'One line, four daily tasks',
+      'demo.casesAria': 'Engineering tasks',
+      'demo.c1t': 'Inspect RAW',
+      'demo.c1d': 'Open a 1-screen drive passport and cross-check motor nameplate data against raw exported parameters.',
+      'demo.c2t': 'Compare versions',
+      'demo.c2d': 'Compare setpoints across two STARTER versions. Switch to raw lines to verify exact file differences.',
+      'demo.c3t': 'Search index',
+      'demo.c3d': 'Find a single signal across PLC logic, HMI screens, drive parameters, and PDF schematics — with exact source attribution.',
+      'demo.c4t': 'AI Knowledge Pack',
+      'demo.c4d': 'Pick a chat-friendly Markdown layout. The exporter builds local files from your selected index snapshot — you decide what leaves your PC.',
+      'demo.winTitle': 'Conveyor Line 01',
+      'demo.winSub': 'Preview · Synthetic sample',
+      'demo.p1Aria': 'Drive data viewer',
+      'demo.p1Title': 'Conveyor Drive',
+      'demo.p1SwAria': 'Drive view mode',
+      'demo.p1B1': 'Passport',
+      'demo.p1B2': 'Raw CSV',
+      'demo.devSub': 'Motor M1 · STARTER · Version 01',
+      'demo.sp1k': 'Power', 'demo.sp1v': '4 kW',
+      'demo.sp2k': 'Voltage', 'demo.sp2v': '400 V',
+      'demo.sp3k': 'Frequency', 'demo.sp3v': '50 Hz',
+      'demo.sp4k': 'Speed', 'demo.sp4v': '1,450 rpm',
+      'demo.sp5k': 'Ramp-up time', 'demo.sp5v': '5 s',
+      'demo.sp6k': 'Ramp-down time', 'demo.sp6v': '4 s',
+      'demo.csvSub': 'DRIVE_PARAMS.csv · Version 01 · Selected columns',
+      'demo.p2Aria': 'Compare two exports',
+      'demo.p2Title': 'RAW Comparison',
+      'demo.p2SwAria': 'Comparison mode',
+      'demo.p2B1': 'By parameters',
+      'demo.p2B2': 'By lines',
+      'demo.p2Sub': 'Conveyor Drive · Version 01 → 02 · Second export is partial',
+      'demo.th1': 'Parameter', 'demo.th2': 'Before', 'demo.th3': 'After',
+      'demo.r1n': 'Ramp-up', 'demo.r1a': '5 s', 'demo.r1b': '8 s',
+      'demo.r2n': 'Ramp-down', 'demo.r2a': '4 s', 'demo.r2b': '4 s',
+      'demo.r3n': 'Max speed', 'demo.r3a': '1,500 rpm', 'demo.r3b': '? Not exported',
+      'demo.p2Note': 'Ramp-up time increased by 3 s. Parameter p1082 is missing from the partial second export, so deletion cannot be assumed from this data.',
+      'demo.p3Aria': 'Sample snapshot search',
+      'demo.p3Title': 'Search Index',
+      'demo.p3Sub': 'Sample snapshot · 5 objects',
+      'demo.qAria': 'Search sample objects',
+      'demo.qPh': 'Signal name or parameter',
+      'demo.qTry': 'Try',
+      'demo.h1': 'Motor_M1 · Conveyor control<small>STEP 7 Classic · FB12.awl · Version 01</small>',
+      'demo.h2': 'Motor_M1 · Run indicator<small>TIA Portal · Screen “Infeed” · Version 01</small>',
+      'demo.h3': 'Motor_M1 · Schematic callout<small>Conveyor_Circuit.pdf · Revision 02 · Page 7</small>',
+      'demo.h4': 'p1120 · Ramp-up time<small>STARTER · DRIVE_PARAMS.csv · Version 01</small>',
+      'demo.h5': 'Line_Ready · Line permissive<small>TIA Portal · Tag table · Version 01</small>',
+      'demo.empty': 'No matches. Clear the query to view all five objects.',
+      'demo.p4Aria': 'AI chat export format',
+      'demo.p4SwAria': 'File bundle layout',
+      'demo.p4B1': 'By sections',
+      'demo.p4B2': 'Single file',
+      'demo.p4Sub1': 'Sample sections generated for AI chat',
+      'demo.f1': '01_HARDWARE_DRIVES_NET.md',
+      'demo.f2': '03_PLC_LOGIC.md',
+      'demo.f3': '05b_STARTER_DRIVES.md',
+      'demo.f4': '07_HMI_SCREENS_SCRIPTS.md',
+      'demo.p4Sub2': 'Single Markdown document with table of contents',
+      'demo.fSingle': 'Conveyor_Line_01.md<small>Hardware, PLC logic, drives, HMI screens, and PDF schematic text</small>',
+      'demo.p4Note': 'Contents follow the active index snapshot. A coverage report lists gaps and objects carried forward from earlier versions.',
+      'demo.statusLib': 'Engineering Library',
+      'rm.eyebrow': 'History & roadmap',
+      'rm.title': 'Roadmap',
+      'rm.intro': 'What already works in Factory Exporter and what we are exploring next. Status as of December 22, 2026.',
+      'rm.filterAria': 'Roadmap filter',
+      'rm.fAll': 'All stages',
+      'rm.fDone': 'Shipped',
+      'rm.fPlan': 'Planned',
+      'rm.m1d': 'Nov 10–11, 2026',
+      'rm.m1t': 'SIMATIC Manager export',
+      'rm.m1s': 'Restored STEP 7 Classic block extraction from the Windows desktop app, clearly separating readable sources and know-how protected blocks.',
+      'rm.m1a': 'Early verification cross-checked STL/AWL files, saved SCL sources, and receipts, and tested queue recovery after simulated process interruptions.',
+      'rm.m2d': 'Nov 17, 2026',
+      'rm.m2t': 'TIA Portal in the shared queue',
+      'rm.m2s': 'Verified TIA Portal V17 export via Openness, extracting PLC logic and HMI panel data.',
+      'rm.m2a': 'Testing highlighted strict environment dependencies such as Startdrive options, so environment readiness and per-attempt outcomes are tracked independently.',
+      'rm.m3d': 'Nov 20–21, 2026',
+      'rm.m3t': 'Engineering Library',
+      'rm.m3s': 'Introduced Project Pack and System Pack, offline RAW viewer, PDF revisions, and portable ZIP transfer.',
+      'rm.m3a': 'Projects and Export Queue gained filters, manual queue control, and attempt history. Version 0.5.7 connected selected versions to a local FTS5 Search Index.',
+      'rm.m4d': 'Nov 29–30, 2026',
+      'rm.m4t': 'Version lifecycle management',
+      'rm.m4s': 'Added safe removal of individual RAW versions or entire project packs with explicit control over disk cleanup.',
+      'rm.m4a': 'Catalog entries and on-disk export files can be managed separately while blocking accidental deletion of versions referenced by the active Search Index.',
+      'rm.m5d': 'Dec 1–2, 2026',
+      'rm.m5t': 'Portability & AI access',
+      'rm.m5s': 'Separated workspace data from application binaries. Added AI Knowledge Pack v4 and a read-only MCP server.',
+      'rm.m5a': 'Local projects export cleanly without an external asset registry. Engineers can generate Markdown bundles for AI chat or connect compatible MCP clients to verified index snapshots.',
+      'rm.m6d': 'Dec 5–7, 2026',
+      'rm.m6t': 'Redesigned desktop workspace',
+      'rm.m6s': 'Rebuilt navigation, export queue, and RAW inspection. Moved PDF search into a side pane and added network highlighting for STL/AWL.',
+      'rm.m6a': 'Added Light, Dark, and High-Contrast themes, an actionable job failure inspector, and direct navigation from library versions to source files.',
+      'rm.m7d': 'Dec 8–10, 2026',
+      'rm.m7t': 'SINAMICS drives via STARTER',
+      'rm.m7s': 'Integrated .s7p projects now let you export PLC, drives, or both. Offline RAW includes 1-screen Drive Passports and MLFB topology.',
+      'rm.m7a': 'After verifying 32-bit COM, the STARTER adapter runs on an isolated project copy. Parameters, BICO links, and DCC charts are browseable and included in AI packs.',
+      'rm.m8d': 'Dec 13, 2026',
+      'rm.m8t': 'Semantic diff & partial-export safety',
+      'rm.m8s': 'STARTER comparison separates real setpoint changes from service metadata and flags unobserved rows in partial exports.',
+      'rm.m8a': 'Duplicate keys surface as conflicts, AI/MCP exports verify snapshot coverage, ambiguous Classic/STARTER pairings require confirmation, and UX 07.1–07.8b acceptance completed.',
+      'rm.m9d': 'Dec 13–14, 2026',
+      'rm.m9t': 'WinCC flexible 2008 export',
+      'rm.m9s': 'Standalone .hmi and integrated HmiEs panels inside .s7p: screens, tags, alarms, text lists, and decoded VBScript without launching WinCC flexible.',
+      'rm.m9a': 'Local SQL Server 2014 reads an isolated copy in READ_ONLY mode while a Python decoder parses properties and NRBF records. Full support across RAW viewer, GUID semantic diff, Search Index, AI chat export, and MCP — finalized with live Windows GUI acceptance on Dec 22, 2026.',
+      'rm.m10d': 'Dec 17, 2026',
+      'rm.m10t': 'LAD & FBD diagrams for STEP 7 Classic',
+      'rm.m10s': 'Added offline STL/AWL network parsing and a vector LAD/FBD diagram stream directly inside the RAW viewer.',
+      'rm.m10a': 'All block networks render as a continuous collapsible stream with filtering, zoom, repeated-operand highlighting, automatic CP1251/CP1252 comment decoding, and inline STL fallback.',
+      'rm.m11d': 'Dec 22, 2026 <b>Current release</b>',
+      'rm.m11t': '5 UI languages, ZIP transfer polish & open-source v0.6.0',
+      'rm.m11s': 'Shipped 5 built-in UI languages (RU / EN / DE / 中文 / ES) with OS auto-detection and Siemens IEC terminology, UX 07.9 color-coded ZIP transfer, and a synthetic GitHub demo pack.',
+      'rm.m11a': 'One-click language switching updates the UI and PLC tab labels (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD). ZIP inspection color-codes New, Same Project, Duplicate, Name Match, and ID Conflict across all themes, and DemoLine_01_PortablePack.zip lets anyone try every feature without Siemens installed.',
+      'plans.title': 'Future directions',
+      'plans.badge': 'Under discussion',
+      'plans.note': 'Six proposals for upcoming releases. Priority and timing remain open to community feedback.',
+      'plans.p1t': 'WinCC Classic / V7 integration',
+      'plans.p1d': 'Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.',
+      'plans.p2t': 'Open-source GitHub release',
+      'plans.p2d': 'Publish clean source code, portable Windows builds, demo pack, and issue templates.',
+      'plans.p3t': 'PLC backup archive',
+      'plans.p3d': 'Manage controller backups with version history, pinning, and retention policies.',
+      'plans.p4t': 'TIA Portal export profiles',
+      'plans.p4d': 'Measure time and storage per object group and offer compact vs. full export profiles.',
+      'plans.p5t': 'Export resilience',
+      'plans.p5d': 'Surface actionable fixes for common adapter failures right inside the Export Queue.',
+      'plans.p6t': 'Cross-system signal tracing',
+      'plans.p6d': 'Follow a signal end-to-end from PDF schematic to PLC block, HMI screen, and drive parameter.',
+      'faq.eyebrow': 'FAQ',
+      'faq.title': 'Before you start',
+      'faq.q1': 'Which computer needs Siemens software?',
+      'faq.a1': 'Only the engineering PC performing the export needs Windows and the matching Siemens tool (or local SQL Server for WinCC flexible 2008). Browsing saved RAW packs, LAD/FBD diagrams, drive passports, HMI screens, PDFs, and diffs works on any Windows laptop with zero Siemens software installed.',
+      'faq.q2': 'Does it connect to a live PLC or edit original projects?',
+      'faq.a2': 'No. Factory Exporter reads saved project files strictly offline. It never runs Save, Compile, or Download and never talks to a live controller. Library snapshots reflect the saved project at export time.',
+      'faq.q3': 'How do I verify that nothing is missing or corrupted?',
+      'faq.a3': 'Check the receipt and job report. SHA-256 checksums prove file integrity (VERIFIED), while completeness (COMPLETE vs. PARTIAL) is tracked separately with itemized parse errors so partial exports never falsely claim items were deleted.',
+      'faq.q4': 'How do PDF schematics and ZIP transfer work?',
+      'faq.a4': 'Attach PDF schematics to any project or system; scanned PDFs support optional manual OCR via Tesseract. Transfer (ZIP) packages selected RAW versions and PDF revisions with SHA-256 verification. Search indexes live separately and can be rebuilt after import.',
+      'faq.q5': 'How do Search Index, AI chat export, and MCP fit together?',
+      'faq.a5': 'The Search Index is a local SQLite FTS5 snapshot of selected RAW versions and PDFs. From it you can export structured Markdown files for AI chat or connect an MCP client to read objects with source citations. The MCP server is strictly read-only.',
+      'footer.meta': 'Windows · v0.6.0 · RU / EN / DE / 中文 / ES · December 22, 2026',
+      'footer.top': 'Back to top',
+      'dlg.close': 'Close',
+    };
+
+    const EN_TEMPLATES = {
+      step7: '<p class="eyebrow">SIMATIC Manager</p><h2>STEP 7 Classic</h2><p><b>Requirements.</b> A .s7p project and an installed STEP 7 Classic environment with COM access. In “Projects” you can read the SIMATIC Manager list and verify source readiness.</p><p><b>What you get offline.</b> Program tree, STL/AWL sources with vector LAD and FBD diagrams, symbol tables, rack/module hardware config, and NetPro subnets &amp; connections. Protected blocks retain their inventory status.</p><a class="action primary" href="#workflow">Export workflow <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+      portal: '<p class="eyebrow">Openness</p><h2>TIA Portal</h2><p><b>Requirements.</b> A compatible TIA Portal version with Openness access. The exporter checks the installed environment and flags missing optional Siemens components per project.</p><p><b>What you get offline.</b> Program block networks, interfaces and call trees, DB/UDT structures, PLC/HMI tags and events, AutomationML hardware, and positional HMI screen previews when XML coordinates are present.</p><a class="action primary" href="#demo" data-show="find">Search example <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+      drives: '<p class="eyebrow">SINAMICS</p><h2>Siemens STARTER</h2><p><b>Requirements.</b> A .s7p project, STARTER with 32-bit COM, and Windows PowerShell x86. Export runs on an isolated temporary copy; “Drives only” mode only requires a verified STARTER environment.</p><p><b>What you get offline.</b> 1-screen Drive &amp; Motor Passport, parameter tables, MLFB topology, decoded BICO signal links, and DCC charts — with original XML preserved for verification.</p><a class="action primary" href="#demo" data-show="inspect">View Drive Passport <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+      winccflex: '<p class="eyebrow">HMI · SQL Server</p><h2>WinCC flexible 2008</h2><p><b>Requirements.</b> A standalone .hmi project or an integrated .s7p containing HmiEs plus a local SQL Server instance (e.g. WINCCPLUSMIG2014). WinCC flexible itself is never launched.</p><p><b>What you get offline.</b> Screen layouts and controls, PLC/internal tags, discrete &amp; analog alarms, text lists, and decoded VBScript — fully integrated with GUID diff, Search Index, AI chat export, and MCP.</p><a class="action primary" href="#workflow">Export workflow <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+      'plan-wincc': '<p class="eyebrow">Proposed · SCADA</p><h2>WinCC Classic / V7 integration</h2><p>Factory Exporter already covers HMI data from TIA Portal and WinCC flexible 2008. A natural next step is standalone WinCC Classic / V7 SCADA projects end-to-end from source selection to version comparison.</p><p>We would first identify target WinCC V7 versions and verify which mimics, tags, alarms, and scripts can be safely exported offline with explicit coverage reporting.</p><p class="example"><b>Example workflow</b>Add a WinCC SCADA project to the queue, link it with the PLC inside a System Pack, search a tag in the index, and jump straight to the saved mimic.</p>',
+      'plan-github': '<p class="eyebrow">Proposed · Open Source</p><h2>Open-source GitHub release</h2><p>Publish a clean public repository with MIT license, compatibility matrix, portable Windows builds, and a synthetic demo pack verified on a clean Windows machine.</p><p>Public history stays strictly free of production projects, exports, logs, and host paths.</p><p class="example"><b>Community feedback</b>Structured GitHub Issue templates let engineers report environment versions, failure stages, and reproduction steps without sharing proprietary plant projects.</p>',
+      'plan-backup': '<p class="eyebrow">Proposed · Archive</p><h2>PLC backup archive</h2><p>Today RAW snapshots come from saved engineering projects. For backups pulled directly from controllers, we envision a dedicated per-PLC history archive.</p><p>Each backup records timestamp, source, contents, and engineer notes — with version pinning and configurable retention rules.</p><p class="example"><b>Key validation</b>Each PLC family requires explicit verification of backup completeness and restore readiness before marking a backup as restorable.</p>',
+      'plan-tia': '<p class="eyebrow">Proposed · TIA Portal</p><h2>TIA Portal export profiles</h2><p>Benchmark export time, file count, and disk size per object category to identify what RAW browsing, diffing, search, and AI export actually need.</p><p>Offer Full and Compact profiles while recording engineer-excluded groups separately from failed objects in the receipt.</p><p class="example"><b>Measuring the gain</b>Compare both profiles on identical projects to quantify time and storage savings without sacrificing offline usability.</p>',
+      'plan-reliability': '<p class="eyebrow">Proposed · Export Queue</p><h2>Export resilience</h2><p>Pair common adapter failures with one-click recovery actions inside the Export Queue — extending timeouts, switching temp folders, or retrying a single stage — and save working presets per project.</p><p>Let engineers tune deferred SHA-256 re-verification and source freshness checks while keeping original project protection mandatory.</p><p class="example"><b>Example outcome</b>Export saved. Two objects unavailable. Secondary SHA-256 check deferred. Source freshness skipped.</p>',
+      'plan-signal': '<p class="eyebrow">Proposed · Engineering Library</p><h2>Cross-system signal tracing</h2><p>Link matching objects across projects inside a System Pack so every hop opens the exact source file, block version, or PDF schematic page.</p><p>Hardware addresses and explicit references confirm links automatically, while name-only matches are clearly separated for engineer review.</p><p class="example"><b>Example trace</b>PDF schematic → PLC input → symbol → program block → HMI tag → drive parameter.</p>',
+      latest: '<p class="eyebrow">December 22, 2026</p><h2>What’s new</h2><p><b>5 UI languages (RU / EN / DE / 中文 / ES).</b> OS locale auto-detection, one-click switcher in the sidebar and settings, localized IEC PLC tabs (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD), and unified industrial terminology.</p><p><b>WinCC flexible 2008.</b> Export standalone .hmi and integrated HmiEs panels via isolated read-only SQL Server copies with screen layouts, tags, alarms, decoded VBS, GUID diff, Search Index, and MCP.</p><p><b>STEP 7 Classic LAD &amp; FBD diagrams.</b> Offline STL/AWL network parser and continuous vector diagram stream with collapse, filter, zoom, and CP1251/CP1252 comment decoding.</p><p><b>ZIP Transfer polish (UX 07.9).</b> Color-coded import conflict badges (New, Same Project, Duplicate, Name Match, ID Conflict) and compact wizard headers across all themes.</p><a class="action primary" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>',
+    };
+
+    const RU_CACHE = {
+      _title: document.title,
+      _desc: document.querySelector('meta[name="description"]').getAttribute('content'),
+      text: new Map(),
+      html: new Map(),
+      aria: new Map(),
+      ph: new Map(),
+      templates: new Map(),
+    };
+    for (const el of document.querySelectorAll('[data-i18n]')) RU_CACHE.text.set(el, el.textContent);
+    for (const el of document.querySelectorAll('[data-i18n-html]')) RU_CACHE.html.set(el, el.innerHTML);
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) RU_CACHE.aria.set(el, el.getAttribute('aria-label'));
+    for (const el of document.querySelectorAll('[data-i18n-ph]')) RU_CACHE.ph.set(el, el.getAttribute('placeholder'));
+    for (const tpl of document.querySelectorAll('template[id]')) RU_CACHE.templates.set(tpl.id, tpl.innerHTML);
+
+    const navigation = document.getElementById('navigation');
+    const menu = document.querySelector('.menu');
+    const navLinks = [...navigation.querySelectorAll('a')];
+    const mast = document.querySelector('.mast');
+
+    /** Синхронизирует мобильное меню и состояние кнопки для экранного диктора. */
+    function setMenu(open) {
+      navigation.classList.toggle('visible', open);
+      menu.setAttribute('aria-expanded', String(open));
+    }
+    menu.addEventListener('click', event => {
+      const opening = !navigation.classList.contains('visible');
+      setMenu(opening);
+      if (opening && event.detail === 0) navLinks[0].focus();
+    });
+    document.addEventListener('click', event => {
+      if (!menu.contains(event.target)) setMenu(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && navigation.classList.contains('visible')) {
+        setMenu(false);
+        menu.focus();
+      }
+    });
+    mast.addEventListener('focusout', event => {
+      if (!mast.contains(event.relatedTarget)) setMenu(false);
+    });
+
+    /** Отмечает раздел под закреплённой шапкой. Измеряем после изменения высоты раскрытых блоков. */
+    function markSection() {
+      const edge = mast.offsetHeight + 36;
+      const active = navLinks.filter(link => document.querySelector(link.hash).getBoundingClientRect().top <= edge).pop();
+      for (const link of navLinks) {
+        if (link === active) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+    }
+    window.addEventListener('scroll', markSection, {passive: true});
+    window.addEventListener('resize', markSection);
+    document.addEventListener('toggle', markSection, true);
+    markSection();
+
+    /**
+     * Кнопка выбирает только панель своей группы через aria-controls.
+     * Вложенные переключатели сохраняют выбор при смене основной задачи.
+     * Узкий экран показывает то же описание под общей группой кнопок.
+     */
+    function selectView(button) {
+      const group = button.closest('[data-switch]');
+      for (const item of group.querySelectorAll('button')) {
+        const selected = item === button;
+        item.setAttribute('aria-pressed', String(selected));
+        document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+      }
+      if (group.classList.contains('use-cases')) {
+        document.querySelector('.case-text').textContent = button.querySelector('small').textContent;
+        document.getElementById('demo-path').textContent = button.querySelector('span').textContent;
+      }
+    }
+    for (const button of document.querySelectorAll('[data-switch] button')) {
+      button.addEventListener('click', () => selectView(button));
+    }
+
+    const query = document.getElementById('query');
+    const hits = document.querySelectorAll('#hits li');
+    /** Поиск по подстроке только в пяти учебных записях. Пустая строка возвращает весь набор. */
+    function filterSample() {
+      const phrase = query.value.trim().toLowerCase();
+      let count = 0;
+      for (const hit of hits) {
+        hit.hidden = !hit.textContent.toLowerCase().includes(phrase);
+        if (!hit.hidden) count++;
+      }
+      document.querySelector('#find .empty').hidden = count > 0;
+    }
+    query.addEventListener('input', filterSample);
+    for (const example of document.querySelectorAll('.queries button')) {
+      example.addEventListener('click', () => {
+        query.value = example.textContent;
+        filterSample();
+      });
+    }
+
+    const timeline = document.querySelector('.roadmap-body');
+    /** Переключает хронологию и предложения целиком, сохраняя раскрытые описания. */
+    function filterRoadmap(value) {
+      for (const button of document.querySelectorAll('#filter button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.filter === value));
+      }
+      for (const item of timeline.children) {
+        item.hidden = value !== 'all' && item.dataset.stage !== value;
+      }
+    }
+    for (const button of document.querySelectorAll('#filter button')) {
+      button.addEventListener('click', () => {
+        // Если фильтр на закреплённой панели сократил длинный список, покажем его начало.
+        const scrolled = timeline.getBoundingClientRect().top < mast.offsetHeight;
+        filterRoadmap(button.dataset.filter);
+        if (scrolled) document.getElementById('roadmap').scrollIntoView({behavior: 'instant'});
+      });
+    }
+
+    /** Содержимое берётся из локального шаблона. Нативный dialog управляет фокусом и Escape. */
+    const dialog = document.querySelector('dialog');
+    const body = dialog.querySelector('.dialog-body');
+    let activeDialogId = null;
+    function renderDialog(id) {
+      const template = document.getElementById(id);
+      if (!template) return;
+      activeDialogId = id;
+      body.replaceChildren(template.content.cloneNode(true));
+      const h2 = body.querySelector('h2');
+      if (h2) h2.id = 'info-title';
+    }
+    for (const opener of document.querySelectorAll('[data-dialog]')) {
+      opener.addEventListener('click', () => {
+        renderDialog(opener.dataset.dialog);
+        dialog.showModal();
+        dialog.scrollTop = 0;
+      });
+    }
+    dialog.querySelector('.dismiss').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => { activeDialogId = null; });
+    dialog.addEventListener('click', event => {
+      const link = event.target.closest('a');
+      if (link) {
+        dialog.close();
+        if (link.dataset.show) selectView(document.querySelector('.case[aria-controls="' + link.dataset.show + '"]'));
+        if (link.hash === '#current') {
+          filterRoadmap('all');
+          document.querySelector('#current details').open = true;
+        }
+      } else if (event.target === dialog) {
+        const box = dialog.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+      }
+    });
+
+    /** Переключение языка презентации (EN / RU) с поддержкой ?lang=, localStorage и языка браузера. */
+    function detectInitialLang() {
+      try {
+        const param = new URLSearchParams(window.location.search).get('lang');
+        if (param && /^(en|ru)$/i.test(param)) return param.toLowerCase();
+      } catch (_) {}
+      try {
+        const saved = window.localStorage.getItem('fe_presentation_lang');
+        if (saved === 'en' || saved === 'ru') return saved;
+      } catch (_) {}
+      return /^ru\b/i.test(navigator.language || '') ? 'ru' : 'en';
+    }
+    function applyLanguage(lang, persist) {
+      const code = lang === 'en' ? 'en' : 'ru';
+      document.documentElement.lang = code;
+      document.title = code === 'en' ? EN._title : RU_CACHE._title;
+      document.querySelector('meta[name="description"]').setAttribute('content', code === 'en' ? EN._desc : RU_CACHE._desc);
+      for (const [el, ruText] of RU_CACHE.text) {
+        el.textContent = code === 'en' ? (EN[el.dataset.i18n] ?? ruText) : ruText;
+      }
+      for (const [el, ruHtml] of RU_CACHE.html) {
+        el.innerHTML = code === 'en' ? (EN[el.dataset.i18nHtml] ?? ruHtml) : ruHtml;
+      }
+      for (const [el, ruAria] of RU_CACHE.aria) {
+        el.setAttribute('aria-label', code === 'en' ? (EN[el.dataset.i18nAria] ?? ruAria) : ruAria);
+      }
+      for (const [el, ruPh] of RU_CACHE.ph) {
+        el.setAttribute('placeholder', code === 'en' ? (EN[el.dataset.i18nPh] ?? ruPh) : ruPh);
+      }
+      for (const [id, ruTpl] of RU_CACHE.templates) {
+        const tpl = document.getElementById(id);
+        if (tpl) tpl.innerHTML = code === 'en' ? (EN_TEMPLATES[id] ?? ruTpl) : ruTpl;
+      }
+      for (const btn of document.querySelectorAll('.lang-switch button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.lang === code));
+      }
+      const activeCase = document.querySelector('.case[aria-pressed="true"]');
+      if (activeCase) selectView(activeCase);
+      filterSample();
+      if (dialog.open && activeDialogId) renderDialog(activeDialogId);
+      if (persist) {
+        try { window.localStorage.setItem('fe_presentation_lang', code); } catch (_) {}
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('lang', code);
+          window.history.replaceState(null, '', url.toString());
+        } catch (_) {}
+      }
+    }
+    for (const btn of document.querySelectorAll('.lang-switch button')) {
+      btn.addEventListener('click', () => applyLanguage(btn.dataset.lang, true));
+    }
+    applyLanguage(detectInitialLang(), false);
+  </script>
+</body>
+</html>

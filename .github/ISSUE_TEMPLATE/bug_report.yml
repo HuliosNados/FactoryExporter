@@ -1,0 +1,59 @@
+name: Bug Report / Сообщить об ошибке
+description: Report a crash, export failure, parser issue, or UI bug (no factory projects required)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder / Важно:** Do **not** attach confidential factory projects, real plant databases, or credentials. Synthetic steps, environment versions, and redacted error messages are enough.
+  - type: input
+    id: app_version
+    attributes:
+      label: Factory Exporter version / Версия Factory Exporter
+      placeholder: "e.g. v0.6.0 (Portable ZIP or Git source)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area / Раздел
+      options:
+        - STEP 7 Classic export / RAW / LAD-FBD viewer
+        - TIA Portal export / RAW viewer
+        - Siemens STARTER export / RAW / Compare
+        - WinCC flexible 2008 export / SQL / RAW
+        - Engineering Library / PDF / Copilot Index / AI Pack / MCP
+        - ZIP Pack Transfer
+        - Desktop UI / Themes / Installation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows & Siemens environment / Windows и среда Siemens
+      placeholder: "e.g. Windows 10 x64, STEP 7 V5.6 SP2, STARTER V5.4, SQL Server 2014 Express"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Что произошло?
+      description: Describe the expected behavior vs what actually happened.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Шаги воспроизведения
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Click ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Stage, error code, or redacted log / Этап, код ошибки или фрагмент журнала
+      description: Copy the error code/stage from the Job Inspector or console (remove any private file paths or plant names).
+      render: text
