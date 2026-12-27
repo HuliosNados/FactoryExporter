@@ -8,7 +8,13 @@ def source_record(catalog,hit,workspace):
     pid=hit['project_pack_id'];version=catalog.get_version(hit['version_id'])
     if version['project_pack_id']!=pid:raise ValueError('Версия принадлежит другому проекту.')
     member=hit.get('provenance',{}).get('member')
-    refs=[ref for ref in resolve_payloads(catalog,version,workspace)
+    member_norm=str(member or '').replace('\\','/').casefold()
+    member_name=Path(member_norm).name if member_norm else ''
+    def _fast_match(candidate):
+        if not member_norm:return True
+        c=str(candidate or '').replace('\\','/').casefold()
+        return c==member_norm or c.endswith('/'+member_norm) or (member_name and Path(c).name==member_name)
+    refs=[ref for ref in resolve_payloads(catalog,version,workspace,member_filter=_fast_match)
           if member in (ref.get('original_member'),ref.get('relative_path'),ref.get('path'))]
     if len(refs)!=1 or refs[0]['sha256']!=hit['raw_sha256']:
         raise ValueError('Точный источник индекса не найден в выбранной версии.')

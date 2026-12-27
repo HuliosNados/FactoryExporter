@@ -36,7 +36,9 @@ def _metadata(workspace, ref):
 
 
 def _catalog_receipt(workspace, receipt, status, project):
+    from .pack_payloads import _make_fast_within
     from .tia_smart import inventory_provenance
+    _, check_ws = _make_fast_within(workspace)
     files = {r['path']: r for r in receipt['result']['files']}
     prefixes = [r['directory'] + '/' for r in receipt['result'].get('reports', ())]
     rows = []
@@ -57,7 +59,7 @@ def _catalog_receipt(workspace, receipt, status, project):
             for member in obj['files']:
                 key = prefix + member['relative_path']
                 ref = files[key]
-                path = within(workspace, key)
+                path = check_ws(key)
                 if not path.is_file() or path.stat().st_size != ref['bytes'] or ref['sha256'] != member['sha256']:
                     continue
                 stamp = status['details'].get('finished_utc') or status.get('updated_utc') or ''

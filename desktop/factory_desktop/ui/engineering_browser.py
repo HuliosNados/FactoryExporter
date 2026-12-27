@@ -63,6 +63,8 @@ class EngineeringBrowser(QWidget):
         self._destination='';self._root='';self._source_projects=[];self._creation_authorized=False;self._current_system=None;self._deletion_running=False;self._pending_notice='';self._scan_active=None;self._scan_task=None;self._transfer_busy=False
         self._catalog_signature=None;self._scanning_signature=None
         self._scan_has_snapshot=False;self._last_stream_at=None;self._pending_scan_batch=None
+        self._system_trace_pins={};self._trace_pin=None;self._trace_scope=None;self._trace_request=0
+        self._raw_loaded_key=None;self._raw_loaded_components=set();self._return_to_trace=None
         self._scan_stream_timer=QTimer(self);self._scan_stream_timer.setSingleShot(True)
         self._scan_stream_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._scan_stream_timer.timeout.connect(self._flush_scan_batch)
@@ -101,7 +103,7 @@ class EngineeringBrowser(QWidget):
         from .system_pack_view import SystemPackView
         self.system_page=SystemPackView();self.system_header=self.system_page.header;self.project_layout.insertWidget(1,self.system_header);self.system_header.hide();self.stack.addWidget(self.system_page)
         self.system_page.raw_requested.connect(lambda: self.open_system_raw(self._current_system))
-        self.system_page.open_project.connect(self.open_project);self.system_page.tab_requested.connect(lambda index:self.show_system_documents() if index==1 else self.open_system(self._current_system))
+        self.system_page.open_project.connect(self.open_project);self.system_page.tab_requested.connect(self._system_tab)
         self.catalogue=PackCatalogue();self.stack.addWidget(self.catalogue)
         transfer_button=MotionButton(tr('Перенос (ZIP)'));transfer_button.clicked.connect(self.show_transfer)
         library_index=MotionButton(tr('Поисковый индекс'));library_index.clicked.connect(self.show_library_index)
@@ -113,9 +115,16 @@ class EngineeringBrowser(QWidget):
         tabs.addStretch();layout.insertWidget(0,self.library_nav);layout.insertWidget(1,self.storage_bar);layout.insertWidget(2,self.scan_banner)
         self.versions_page=self.project_pack;self.versions=self.project_pack.versions
         self.project_pack.open_requested.connect(self.open_version);self.project_pack.primary_requested.connect(self._primary_version);self.project_pack.compare_requested.connect(self.compare_versions);self.project_pack.tab_requested.connect(self._project_tab);self.project_pack.edit_system_requested.connect(self.edit_system)
-        self.project_pack.merge_project_requested.connect(self.merge_current_project);self.project_pack.delete_project_requested.connect(self.delete_current_project);self.project_pack.delete_version_requested.connect(self.delete_version)
+        self.project_pack.trace_signals_requested.connect(self.show_project_signal_trace);self.project_pack.merge_project_requested.connect(self.merge_current_project);self.project_pack.delete_project_requested.connect(self.delete_current_project);self.project_pack.delete_version_requested.connect(self.delete_version)
         self.stack.addWidget(self.versions_page)
-        self.raw_browser=RawBrowser(self.workspace,tasks,self);self.stack.addWidget(self.raw_browser)
+        self.raw_browser=RawBrowser(self.workspace,tasks,self);self.raw_browser.trace_signal_requested.connect(self.trace_signal_from_raw);self.stack.addWidget(self.raw_browser)
+        from .signal_trace_view import SignalTraceView
+        self.signal_trace=SignalTraceView(self)
+        self.signal_trace.jump_requested.connect(self.open_trace_jump)
+        self.signal_trace.refresh_requested.connect(self._refresh_signal_trace)
+        self.signal_trace.versions_button.clicked.connect(self._choose_trace_versions)
+        self.signal_trace.expand_system_requested.connect(lambda sid:self.show_system_signal_trace(sid,initial_query=self.signal_trace.search.text().strip(),version_pin=self._trace_pin))
+        self.stack.addWidget(self.signal_trace)
         from .document_browser import DocumentBrowser
         self.documents=DocumentBrowser(tasks,self._documents,self,prepare_documents=self._prepare_documents);self.stack.addWidget(self.documents)
         self.documents.view_changed.connect(lambda mode:self._page_changed());self.documents.back_to_project.connect(self.show_owner)
@@ -255,6 +264,8 @@ class EngineeringBrowser(QWidget):
         """Discard verified RAW lookups and read again after a library mutation."""
         from factory_desktop.services.raw_lazy import clear_cache
         clear_cache()
+        self._trace_request+=1;self._trace_pin=None
+        self._raw_loaded_key=None;self._raw_loaded_components=set();self._return_to_trace=None
         self.refresh(self._destination,self._source_projects,force=True)
 
     def refresh(self,destination,projects=(),*,force=False):
@@ -462,10 +473,34 @@ class EngineeringBrowser(QWidget):
     def go_back(self):
         """Return to the owning package, the PDF list or the library catalogue."""
         page=self.stack.currentWidget()
-        if page is self.documents and self.documents._view_name=='viewer':self.documents.back_to_documents();return
-        if page is self.documents and self._current_system:self.open_system(self._current_system);return
-        if page in (self.raw_browser,self.documents) and self._current in self._packs:self.show_versions(self._current);return
+        if page is self.documents and self.documents._view_name=='viewer':
+            if self._return_to_trace:
+                scope=self._return_to_trace;self._return_to_trace=None
+                self._restore_signal_trace(scope);return
+            self.documents.back_to_documents();return
+        if page is self.raw_browser and self._return_to_trace:
+            scope=self._return_to_trace;self._return_to_trace=None
+            self._restore_signal_trace(scope);return
+        if page in (self.documents,self.signal_trace) and self._current_system:self.open_system(self._current_system);return
+        if page in (self.raw_browser,self.documents,self.signal_trace) and self._current in self._packs:self.show_versions(self._current);return
         self.show_catalogue()
+
+    def _restore_signal_trace(self,scope):
+        self.notice.clear()
+        kind,sid_or_pid=scope
+        self.documents.cancel_search(invalidate=True)
+        self._version_request+=1
+        if kind=='system' and self._catalog:
+            self._current_system=sid_or_pid;self._current=None
+            try:
+                system=self._catalog.get_system(sid_or_pid)
+                self.system_page.set_system(system,self._packs)
+                self.system_page.tabs.blockSignals(True);self.system_page.tabs.setCurrentIndex(2);self.system_page.tabs.blockSignals(False)
+            except NotFound:
+                pass
+        elif kind=='project' and sid_or_pid in self._packs:
+            self._current=sid_or_pid;self._current_system=None
+        self.stack.setCurrentWidget(self.signal_trace);self.crumb.setText('› Сквозная навигация');self._page_changed()
 
     def show_owner(self):
         if self._current_system:self.open_system(self._current_system)
@@ -512,7 +547,9 @@ class EngineeringBrowser(QWidget):
                 pack, version = routes[spec['project_pack_id']]
                 return load_component(self.workspace, pack, version, (), spec, catalog.root)
 
+            self._system_trace_pins = {pid: v['version_id'] for pid, (_, v) in routes.items()}
             self._current_system, self._current = system_id, None
+            self._raw_loaded_key = None; self._raw_loaded_components = set(); self._return_to_trace = None
             self.raw_browser.set_component_loader(component)
             self.raw_browser.set_catalog(data['projects'], data['raws'], data['artifacts'], system=True)
             self.crumb.setText(system['display_name'] + ' / RAW')
@@ -528,6 +565,272 @@ class EngineeringBrowser(QWidget):
 
         self.tasks.start(lambda: load_system_versions(self.workspace, catalog, system, packs), ready, failed)
 
+    def _system_tab(self,index):
+        if index==1:self.show_system_documents()
+        elif index==2:self.show_system_signal_trace()
+        else:self.open_system(self._current_system)
+
+    def show_system_signal_trace(self,system_id=None,*,initial_query='',force=False,version_pin=None):
+        sid=system_id or self._current_system
+        if not sid or not self._catalog:return
+        self.documents.cancel_search(invalidate=True)
+        self._version_request+=1;self._current_system=sid;self._current=None
+        system=self._catalog.get_system(sid)
+        self.system_page.set_system(system,self._packs)
+        self.system_page.tabs.blockSignals(True);self.system_page.tabs.setCurrentIndex(2);self.system_page.tabs.blockSignals(False)
+        self.signal_trace.set_expand_system()
+        self.stack.setCurrentWidget(self.signal_trace);self.crumb.setText('› Сквозная навигация');self._page_changed()
+        self._load_signal_trace('system',sid,system['display_name'],initial_query=initial_query,force=force,version_pin=version_pin)
+
+    def show_project_signal_trace(self,project_id=None,*,initial_query='',force=False,version_pin=None):
+        pid=project_id or self._current
+        if not pid or pid not in self._packs:return
+        self.documents.cancel_search(invalidate=True)
+        self._version_request+=1;self._current=pid;self._current_system=None
+        pack=self._packs[pid]
+        owners=[s for s in (self._catalog.list_systems() if self._catalog else ()) if pid in (s.get('member_project_pack_ids') or ())]
+        owner_sys=owners[0] if len(owners)==1 else None
+        self.signal_trace.set_expand_system(owner_sys['system_id'],owner_sys['display_name']) if owner_sys else self.signal_trace.set_expand_system()
+        self.stack.setCurrentWidget(self.signal_trace);self.crumb.setText('› Сквозная навигация');self._page_changed()
+        self._load_signal_trace('project',pid,pack['display_name'],initial_query=initial_query,force=force,version_pin=version_pin)
+
+    def trace_signal_from_raw(self,query):
+        # Pin the actual loaded receipt, including historical non-primary RAW.
+        pin = self._system_trace_pins if self._current_system else self._raw_loaded_key
+        if not pin and self._current:
+            row = self.raw_version.currentData() or {}
+            if self.raw_project.currentData() == self._current and row.get('version_id'):
+                pin = (self._current, row['version_id'])
+        if self._current_system:
+            self.show_system_signal_trace(self._current_system, initial_query=query, version_pin=pin)
+        elif self._current in self._packs:
+            owners = [s for s in (self._catalog.list_systems() if self._catalog else ())
+                      if self._current in (s.get('member_project_pack_ids') or ())]
+            if len(owners) == 1:
+                self.show_system_signal_trace(owners[0]['system_id'], initial_query=query, version_pin=pin)
+            else:
+                self.show_project_signal_trace(self._current, initial_query=query, version_pin=pin)
+
+    def _choose_trace_versions(self):
+        # Selection only affects this view. Never change the primary RAW in the library.
+        graph = self.signal_trace._graph
+        if not graph or not self._catalog:
+            return
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QScrollArea
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr('Версии RAW'))
+        dlg.resize(620, min(520, 135 + len(graph.projects) * 55))
+        layout = QVBoxLayout(dlg)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        body = QWidget()
+        form = QFormLayout(body)
+        fields = {}
+        for pid, project in graph.projects.items():
+            combo = QComboBox()
+            versions = self._catalog.list_versions(pid)
+            for row in versions:
+                label = row['exported_at'].replace('T', ' ')[:19]
+                if sum(r['exported_at'] == row['exported_at'] for r in versions) > 1:
+                    label += ' · ' + row['version_id'][-8:]
+                if row.get('is_primary'):
+                    label += ' ★'
+                combo.addItem(label, row['version_id'])
+            combo.setCurrentIndex(combo.findData(project.get('version_id')))
+            combo.setEnabled(combo.count() > 1)
+            form.addRow(project['display_name'], combo)
+            fields[pid] = combo
+        area.setWidget(body)
+        layout.addWidget(area)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr('Отмена'))
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons)
+        try:
+            if dlg.exec() and self.signal_trace._graph is graph:
+                self._trace_pin = {pid: c.currentData() for pid, c in fields.items() if c.currentData()}
+                self._refresh_signal_trace()
+        finally:
+            dlg.deleteLater()
+
+    def _refresh_signal_trace(self):
+        if not self._trace_scope:return
+        kind,sid_or_pid=self._trace_scope
+        q=self.signal_trace.search.text().strip()
+        if kind=='system':self.show_system_signal_trace(sid_or_pid,initial_query=q,force=True,version_pin=self._trace_pin)
+        else:self.show_project_signal_trace(sid_or_pid,initial_query=q,force=True,version_pin=self._trace_pin)
+
+    def _load_signal_trace(self,scope_kind,scope_id,label,*,initial_query='',force=False,version_pin=None):
+        self._trace_scope=(scope_kind,scope_id)
+        self._trace_pin=version_pin
+        self._return_to_trace=None
+        epoch=self._library_epoch
+        # Always resolve current receipt pins in the worker, even on a disk cache hit.
+        self._trace_request+=1;req=self._trace_request;token=('signal-trace',req)
+        self.signal_trace.set_loading(label)
+        self._begin_read(token,'Сквозная навигация',label);self.notice.clear()
+        def build():
+            from coordinator.signal_trace import build_signal_graph_from_catalog
+            with self._write_lock:
+                catalog=self._catalog
+                if scope_kind=='project':
+                    registered=False
+                    if catalog is not None:
+                        try:catalog.get_project(scope_id);registered=True
+                        except NotFound:registered=False
+                    if not registered:
+                        self._creation_authorized=True
+                        catalog=self._prepare_locked([scope_id])
+            if catalog is None:
+                raise ValueError('Выберите папку библиотеки для построения карты сигналов.')
+            graph=build_signal_graph_from_catalog(
+                catalog,self.workspace,
+                system_id=scope_id if scope_kind=='system' else None,
+                project_pack_id=scope_id if scope_kind=='project' else None,
+                version_pin=version_pin, refresh=force,
+                cancel=lambda: req!=self._trace_request or epoch!=self._library_epoch,
+            )
+            graph.prepare_directory()
+            return graph
+        def ready(graph):
+            self._end_read(token)
+            if req!=self._trace_request:return
+            if epoch!=self._library_epoch or self.stack.currentWidget() is not self.signal_trace:return
+            if version_pin and isinstance(version_pin,tuple):
+                pinned=graph.projects.get(version_pin[0],{})
+                self.notice.setText(f"RAW · {pinned.get('display_name','')} · {pinned.get('exported_at') or version_pin[1]}")
+            self.signal_trace.set_graph(graph,initial_query=initial_query)
+        def failed(error):
+            self._end_read(token)
+            if req!=self._trace_request:return
+            if epoch!=self._library_epoch or self.stack.currentWidget() is not self.signal_trace:return
+            self.signal_trace.set_graph(None)
+            self.notice.setText(self._human_error(error))
+        self.tasks.start(build,ready,failed)
+
+    def open_trace_jump(self,jump):
+        if not isinstance(jump,dict) or not self._catalog:return
+        self.notice.clear()
+        self._return_to_trace=self._trace_scope
+        if jump.get('kind')=='pdf':
+            self.open_index_source(dict(
+                revision_id=jump.get('revision_id'),
+                raw_sha256=jump.get('raw_sha256'),
+                project_pack_id=jump.get('project_pack_id'),
+                system_id=jump.get('system_id'),
+                provenance=dict(page_index=jump.get('page_index',0)),
+                _highlight=jump.get('highlight',''),
+            ))
+            return
+        if jump.get('kind')!='raw':
+            return
+        pid=jump.get('project_pack_id');vid=jump.get('version_id')
+        if not pid or not vid:
+            return
+        member=str(jump.get('member') or '').replace('\\','/')
+        member_low=member.casefold()
+        suffix=Path(member).suffix.lower() if member else ''
+        needed_comp=None
+        if suffix in ('.awl','.stl','.scl','.db','.udt') or member_low.endswith('symbol_table.asc'):
+            needed_comp='programs'
+        elif 'stored_symbols/' in member_low or member_low.endswith('/symbols.csv') or member_low=='symbols.csv':
+            needed_comp='project_symbols'
+        elif member_low.endswith('step7_hardware_network.json'):
+            needed_comp='hardware'
+
+        # Instant reuse (< 50 ms) when this exact project+version (and Classic section) is already loaded!
+        if (self._raw_loaded_key==(pid,vid)
+                and (needed_comp is None or needed_comp in self._raw_loaded_components)):
+            if self.raw_browser.select_native_target(jump):
+                self._current_system=None;self._current=pid
+                self.stack.setCurrentWidget(self.raw_browser)
+                pack=self._packs.get(pid) or {}
+                label=jump.get('object_name') or Path(member).name
+                line_hint=f" · строка {jump['line_no']}" if jump.get('line_no') else ''
+                self.crumb.setText(f"{pack.get('display_name','')} / {label}")
+                self.notice.setText(f"Переход к первоисточнику: {label}{line_hint}")
+                self._page_changed()
+                return
+
+        catalog=self._catalog
+        try:
+            pack=catalog.get_project(pid);version=catalog.get_version(vid)
+        except (ValueError,OSError) as error:
+            self.notice.setText(self._human_error(error));return
+        self._current_system=None;self._current=pid
+        if pid not in self._packs:
+            from factory_desktop.services.pack_sources import pack_display_name
+            loaded=dict(pack,versions=catalog.list_versions(pid))
+            loaded['display_name']=pack_display_name(loaded)
+            self._packs[pid]=loaded
+        pack=self._packs[pid]
+        env=pack.get('environment','')
+        self._version_request+=1;generation=self._version_request;token=('version',generation)
+        self._opening_version_key=None;self._opening_index_source=None
+        label=jump.get('object_name') or Path(member).name or str(jump.get('highlight') or '')
+        self._begin_read(token,'Открытие первоисточника',f"{pack['display_name']} · {label}");self.notice.clear()
+        projects=list(self._source_projects)
+
+        def read():
+            from factory_desktop.services.pack_version import load_saved_version
+            from factory_desktop.services.raw_lazy import load_component
+            use_lazy=env in ('STEP7_CLASSIC','STARTER','WINCC_FLEXIBLE')
+            data=load_saved_version(self.workspace,pack,version,projects,library_root=catalog.root,lazy=use_lazy)
+            preloaded=set()
+            if env=='STEP7_CLASSIC' and needed_comp:
+                comp=load_component(self.workspace,pack,version,projects,{'kind':needed_comp},catalog.root)
+                preloaded.add(needed_comp)
+                data['raws']=list(data.get('raws') or ())+list(comp.get('raws') or ())
+                for nodes in (data.get('artifacts') or {}).values():
+                    for node in nodes:
+                        if node.get('kind')==needed_comp or (node.get('lazy') or {}).get('kind')==needed_comp:
+                            node.pop('lazy',None)
+                            node['children']=list(comp.get('children') or ())
+                            if comp.get('preview'):
+                                node['preview']={**(node.get('preview') or {}),**comp['preview']}
+                            break
+            return dict(data,_preloaded=preloaded,_library_root=catalog.root)
+
+        def ready(data):
+            if generation!=self._version_request:return
+            self._end_read(token)
+            from factory_desktop.services.raw_lazy import load_component
+            preloaded=data.pop('_preloaded',set())
+            actual_root=data.pop('_library_root',catalog.root)
+            if env in ('STEP7_CLASSIC','STARTER'):
+                self.raw_browser.set_component_loader(
+                    lambda spec:load_component(self.workspace,pack,version,projects,spec,actual_root)
+                )
+            else:
+                self.raw_browser.set_component_loader(None)
+            self.raw_browser.set_catalog(data['projects'],data['raws'],data['artifacts'],pack_display_name=pack['display_name'])
+            self._raw_loaded_key=(pid,vid)
+            self._raw_loaded_components=set(preloaded)
+            self.stack.setCurrentWidget(self.raw_browser)
+            matched=self.raw_browser.select_native_target(jump)
+            if not matched:
+                self.open_index_source(dict(
+                    project_pack_id=pid,version_id=vid,raw_sha256=jump.get('raw_sha256'),
+                    object_id=jump.get('object_id') or member,
+                    provenance=dict(member=member),
+                    _highlight=jump.get('highlight',''),
+                    _line_no=jump.get('line_no',0),
+                ))
+                return
+            self._set_raw_selectors(pid,version)
+            line_hint=f" · строка {jump['line_no']}" if jump.get('line_no') else ''
+            self.crumb.setText(f"{pack['display_name']} / {label}")
+            self.notice.setText(f"Версия RAW: {version['exported_at'][:10]}{line_hint}")
+            self._page_changed()
+
+        def failed(error):
+            self._end_read(token)
+            if generation==self._version_request:
+                self.notice.setText('Не удалось открыть первоисточник. '+str(error).strip().splitlines()[-1])
+
+        self.tasks.start(read,ready,failed)
+
     def show_system_documents(self):
         if not self._current_system:return
         self._version_request+=1;system=self._catalog.get_system(self._current_system);self.documents.back_to_documents()
@@ -542,6 +845,9 @@ class EngineeringBrowser(QWidget):
         if self._read_token and self._read_token[0] in ('version','compare') and self._read_token[1]!=self._version_request:
             self._end_read(self._read_token)
         page=self.stack.currentWidget();inside=page is not self.catalogue
+        if page is not self.signal_trace and self._read_token and self._read_token[0]=='signal-trace':
+            self._trace_request += 1
+            self._end_read(self._read_token)
         for index,button in enumerate(self.library_tabs):button.setChecked(index==(1 if page is self.transfer else 2 if page is self.index_browser else 0))
         if not self._shell_attached:
             self.navigation.setVisible(inside)
@@ -552,11 +858,11 @@ class EngineeringBrowser(QWidget):
         if inside and self._current_system and self._catalog:
             self.pack_link.setVisible(True);self.pack_link.setText(self._catalog.get_system(self._current_system)['display_name'])
         pdf_full=page is self.documents and self.documents._view_name=='viewer'
-        system_context=page is self.system_page or page is self.documents and self._current_system is not None
+        system_context=page is self.system_page or page in (self.documents,self.signal_trace) and self._current_system is not None
         self.system_header.setVisible(system_context and not pdf_full)
         project_context=self._current in self._packs
-        self.project_header.setVisible(project_context and not system_context and (page is self.versions_page or page is self.documents and not pdf_full))
-        panel=page in (self.versions_page,self.system_page) or page is self.documents and not pdf_full and (system_context or project_context)
+        self.project_header.setVisible(project_context and not system_context and (page in (self.versions_page,self.signal_trace) or page is self.documents and not pdf_full))
+        panel=page in (self.versions_page,self.system_page,self.signal_trace) or page is self.documents and not pdf_full and (system_context or project_context)
         name='projectPackPanel' if panel else 'transparentContainer'
         if self.project_frame.objectName()!=name:
             self.project_frame.setObjectName(name);self.project_frame.style().unpolish(self.project_frame);self.project_frame.style().polish(self.project_frame)
@@ -708,6 +1014,7 @@ class EngineeringBrowser(QWidget):
             actual_root=data.pop('_library_root',library_root)
             self.raw_browser.set_component_loader(lambda spec:load_component(self.workspace,pack,actual,projects,spec,actual_root))
             self.raw_browser.set_catalog(data['projects'],data['raws'],data['artifacts'],pack_display_name=pack['display_name']);self.stack.setCurrentWidget(self.raw_browser)
+            self._raw_loaded_key=(pack['project_pack_id'],actual['version_id']);self._raw_loaded_components=set();self._return_to_trace=None
             self._set_raw_selectors(pack['project_pack_id'],version)
             self.notice.setText('Открыта сохранённая версия '+version['exported_at'][:10]+'. '+' '.join(data.get('warnings',[])));self.crumb.setText(pack['display_name']+' / RAW '+version['exported_at'][:10]);self._page_changed()
         def failed(error):
@@ -875,7 +1182,7 @@ class EngineeringBrowser(QWidget):
                     try:owner=self._catalog.get_system(sid);self._current_system=sid
                     except ValueError:owner={'display_name':'Сохранённый источник удалённой системы'};self._current_system=None
                     self.documents.library_mode.blockSignals(True);self.documents.library_mode.setCurrentIndex(1);self.documents.library_mode.blockSignals(False)
-                    self.stack.setCurrentWidget(self.documents);self.documents.refresh(None,system_id=self._current_system,open_revision_id=hit['revision_id'],page_index=hit.get('provenance',{}).get('page_index',0))
+                    self.stack.setCurrentWidget(self.documents);self.documents.refresh(None,system_id=self._current_system,open_revision_id=hit['revision_id'],page_index=hit.get('provenance',{}).get('page_index',0),highlight=hit.get('_highlight',''))
                     if hasattr(self.documents,'set_owner_name'):self.documents.set_owner_name(owner['display_name'])
                     self._page_changed();return
                 pack=self._catalog.get_project(hit['project_pack_id'])
@@ -885,7 +1192,7 @@ class EngineeringBrowser(QWidget):
             self.project_pack.set_pack(self._packs[self._current]);self.project_pack.tabs.blockSignals(True);self.project_pack.tabs.setCurrentIndex(2);self.project_pack.tabs.blockSignals(False)
             self.documents.library_mode.blockSignals(True);self.documents.library_mode.setCurrentIndex(1);self.documents.library_mode.blockSignals(False)
             self.stack.setCurrentWidget(self.documents);self.back.show();self.crumb.setText(pack['display_name']+' / PDF из индекса')
-            self.documents.refresh(self._current,open_revision_id=hit['revision_id'],page_index=hit.get('provenance',{}).get('page_index',0));self._page_changed();return
+            self.documents.refresh(self._current,open_revision_id=hit['revision_id'],page_index=hit.get('provenance',{}).get('page_index',0),highlight=hit.get('_highlight',''));self._page_changed();return
         source_key=(hit.get('index_id'),hit.get('project_pack_id'),hit.get('version_id'),hit.get('object_id'))
         if self._read_token==('version',self._version_request) and getattr(self,'_opening_index_source',None)==source_key:return
         catalog=self._catalog
@@ -904,11 +1211,25 @@ class EngineeringBrowser(QWidget):
             if generation!=self._version_request:return
             self._end_read(token);self._opening_index_source=None
             exact=data.pop('exact_source')
-            # CSV reports and other indexed files need not be PLC block records.
-            if not any(r['id']==exact['id'] for r in data['raws']):data['raws'].append(exact)
+            # Prefer an existing native RAW node matching the verified SHA-256 / path so
+            # source jumps open rich views (LAD/FBD, HMI screens, VBScript) instead of a bare leaf.
+            native_match=next(
+                (r for r in data['raws'] if r.get('sha256')==exact['sha256'] and (
+                    Path(str(r.get('path') or '')).name.casefold()==Path(str(exact.get('path') or '')).name.casefold()
+                )),
+                None,
+            )
+            if native_match is None:
+                native_match=next((r for r in data['raws'] if r.get('id')==exact['id']),None)
+            target_raw_id=native_match['id'] if native_match is not None else exact['id']
+            if native_match is None:
+                data['raws'].append(exact)
             self.raw_browser.set_component_loader(None)
             self.raw_browser.set_catalog(data['projects'],data['raws'],data['artifacts'],pack_display_name=pack['display_name']);self.stack.setCurrentWidget(self.raw_browser)
-            self.raw_browser.select_raw(exact['id'])
+            self._raw_loaded_key=None;self._raw_loaded_components=set()
+            if hit.get('_highlight') or hit.get('_line_no'):
+                self.raw_browser.focus_highlight(hit.get('_highlight',''),line_no=hit.get('_line_no',0))
+            self.raw_browser.select_raw(target_raw_id)
             self._set_raw_selectors(self._current,version)
             self.crumb.setText(pack['display_name']+' / точный источник индекса');self.notice.setText('Версия RAW: '+version['exported_at'][:10]);self._page_changed()
         def read():
@@ -1241,6 +1562,8 @@ class EngineeringBrowser(QWidget):
         self.documents.clear_context();self.raw_browser.cancel_component_loads();self.transfer.invalidate()
         with self._write_lock:
             self._root=str(catalog.root);self._catalog=catalog;self._version_request+=1;self._library_epoch+=1
+        self._trace_request+=1;self._trace_pin=None
+        self._raw_loaded_key=None;self._raw_loaded_components=set();self._return_to_trace=None
         self._reset_index_view()
         self.raw_browser.set_catalog([],[]);self._current=None;self._index_choices=[];self._index_empty_prompted=False;self.index_browser.set_selection_count(0);self.index_browser.set_available_projects(0);self.index_browser.hide_build_result()
         self.show_catalogue();self._refresh_after_library_change()

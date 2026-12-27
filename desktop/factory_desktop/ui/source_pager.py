@@ -73,8 +73,27 @@ class SourcePager(QWidget):
         self.page_changed.emit(self.text[start:end],line,first,last)
     def find_next(self):
         query=self.search.text()
-        if not query:return
+        if not query:return False
         pattern=re.compile(re.escape(query),re.I);match=pattern.search(self.text,self._match_end) or pattern.search(self.text,0,self._match_end)
-        if match is None:self.count.setText(tr('Совпадений нет'));return
+        if match is None:self.count.setText(tr('Совпадений нет'));return False
         self._match_end=match.end();index=bisect.bisect_right([s[0] for s in self.spans],match.start())-1
         self.page.blockSignals(True);self.page.setValue(index+1);self.page.blockSignals(False);self.show_page(match=match.span())
+        return True
+
+    def find_first(self, query: str) -> bool:
+        self.search.blockSignals(True)
+        self.search.setText(str(query or ''))
+        self.search.blockSignals(False)
+        self._match_end = 0
+        return bool(self.find_next())
+
+    def goto_line(self, line_no: int) -> int:
+        """Jump to the page containing 1-based ``line_no`` and return its 0-based local block index."""
+        target = max(1, int(line_no or 1))
+        page_idx = max(0, bisect.bisect_right([s[2] for s in self.spans], target) - 1)
+        self.page.blockSignals(True)
+        self.page.setValue(page_idx + 1)
+        self.page.blockSignals(False)
+        self.show_page()
+        start_line = self.spans[page_idx][2]
+        return max(0, target - start_line)

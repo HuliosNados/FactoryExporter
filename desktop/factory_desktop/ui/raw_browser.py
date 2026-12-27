@@ -13,6 +13,7 @@ from factory_desktop.services.raw_artifacts import block_title
 
 from .raw_preview import RawPreview, prepare_artifact
 from .hardware_presentation import hardware_projection
+from .motion import MotionButton
 from .tables import natural_key
 from .theme import palette
 
@@ -203,6 +204,7 @@ class _LazyTreeItem(QStandardItem):
 
 class RawBrowser(QWidget):
     selection_changed = Signal()
+    trace_signal_requested = Signal(str)
 
     def __init__(self, workspace, tasks, parent=None):
         super().__init__(parent)
@@ -222,6 +224,7 @@ class RawBrowser(QWidget):
         self._request = 0
         self._pending = None
         self._tab_request = 0
+        self._suppress_default_tab = False
         self._starter_drive_keys = []
 
         layout = QVBoxLayout(self)
@@ -269,10 +272,20 @@ class RawBrowser(QWidget):
         self.proxy.setSourceModel(self.model)
         self.view.setModel(self.proxy)
         tree_layout.addWidget(self.view, 1)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(6)
         self.count = QLabel()
         self.count.setObjectName('muted')
         self.count.setWordWrap(True)
-        tree_layout.addWidget(self.count)
+        footer.addWidget(self.count, 1)
+        self.trace_button = MotionButton('Проследить сигнал')
+        self.trace_button.setObjectName('smallGhost')
+        self.trace_button.setToolTip('Открыть сквозную навигацию для выбранного объекта')
+        self.trace_button.setEnabled(False)
+        self.trace_button.clicked.connect(self._emit_trace_signal)
+        footer.addWidget(self.trace_button)
+        tree_layout.addLayout(footer)
         self.preview = RawPreview()
         self.preview.node_activated.connect(self.select_node)
         self.preview.context_requested.connect(self._select_context_tab)
@@ -765,6 +778,150 @@ class RawBrowser(QWidget):
         self.view.scrollTo(index)
         return True
 
+    def focus_highlight(self, needle='', *, line_no=0):
+        """Highlight a target line or matching row in the active preview once loaded."""
+        self.preview.focus_highlight(needle, line_no=line_no)
+
+    def select_native_target(self, jump):
+        """Locate and select the real native engineering node for a signal-trace jump."""
+        if not isinstance(jump, dict):
+            return False
+        highlight = str(jump.get('highlight') or '').strip()
+        line_no = int(jump.get('line_no') or 0)
+        member = str(jump.get('member') or '').replace('\\', '/')
+        member_low = member.casefold()
+        fname_low = Path(member).name.casefold() if member else ''
+        sha = str(jump.get('raw_sha256') or '').strip()
+        obj_name = str(jump.get('object_name') or '').strip()
+        drive_do = str(jump.get('drive_do') or '').strip()
+        drive_device = str(jump.get('drive_device') or '').strip()
+        drive_tab = str(jump.get('drive_tab') or '').strip()
+
+        def _select_key(key):
+            if key is None or key not in self._nodes:
+                return False
+            self._ensure_path(key)
+            item = self._items.get(key)
+            if item is None:
+                return False
+            index = self.proxy.mapFromSource(item.index())
+            if not index.isValid():
+                self.type_chips['Все'].setChecked(True)
+                self.search.clear()
+                index = self.proxy.mapFromSource(item.index())
+            if not index.isValid():
+                return False
+            self._expand_ancestors(index)
+            self.view.setCurrentIndex(index)
+            self.view.scrollTo(index)
+            return True
+
+        # 1. Native STARTER Drive Object tab jump (BICO / Expert list)
+        if drive_do:
+            want_kind = {'bico': 'starter_do_bico', 'expert': 'starter_do_expert'}.get(drive_tab, '')
+            do_key = None
+            for key, node in self._nodes.items():
+                tabs = node.get('tabs') or ()
+                if not tabs:
+                    continue
+                specs = [spec for _, spec in tabs if isinstance(spec, dict)]
+                if any(
+                    str(sp.get('do') or '').casefold() == drive_do.casefold()
+                    and (not drive_device or str(sp.get('device') or '').casefold() == drive_device.casefold())
+                    for sp in specs
+                ):
+                    do_key = key
+                    break
+            if do_key is not None:
+                node = self._nodes[do_key]
+                tabs = node.get('tabs') or ()
+                tab_idx = next(
+                    (i for i, (_, sp) in enumerate(tabs) if isinstance(sp, dict) and sp.get('kind') == want_kind),
+                    0,
+                )
+                self._suppress_default_tab = tab_idx > 0
+                try:
+                    ok = _select_key(do_key)
+                finally:
+                    self._suppress_default_tab = False
+                if ok:
+                    if tab_idx > 0:
+                        self._select_context_tab(tab_idx)
+                    if highlight or line_no:
+                        self.preview.focus_highlight(highlight, line_no=line_no)
+                    return True
+
+        # 2. Classic stored symbol table (stored_symbols/<id>/SYMBOLS.csv -> native table node)
+        m_sym = re.search(r'stored_symbols/([0-9]{1,10})/symbols\.csv$', member_low)
+        if m_sym:
+            table_id = m_sym.group(1)
+            for key, node in self._nodes.items():
+                lp = node.get('lazy_preview') or {}
+                if lp.get('kind') == 'stored_symbol' and str(lp.get('table_id') or '') == table_id:
+                    ok = _select_key(key)
+                    if ok and (highlight or line_no):
+                        self.preview.focus_highlight(highlight, line_no=line_no)
+                    return ok
+
+        # 3. Classic hardware / network JSON -> native Hardware root node
+        if fname_low == 'step7_hardware_network.json':
+            for key, node in self._nodes.items():
+                if node.get('kind') in ('hardware', 'station', 'controller'):
+                    ok = _select_key(key)
+                    if ok and (highlight or line_no):
+                        self.preview.focus_highlight(highlight, line_no=line_no)
+                    return ok
+
+        # 4. Native WinCC flexible leaf matched by winccflex_member
+        if member_low:
+            flex_rel = member_low.split('winccflex/', 1)[-1] if 'winccflex/' in member_low else member_low
+            if '/panels/' in flex_rel:
+                flex_rel = 'panels/' + flex_rel.split('/panels/', 1)[1]
+            for key, node in self._nodes.items():
+                meta = ((node.get('preview') or {}).get('metadata') or {})
+                wm = str(meta.get('winccflex_member') or '').replace('\\', '/').casefold()
+                if wm and (wm == flex_rel or flex_rel.endswith('/' + wm) or wm.endswith('/' + fname_low) and fname_low in flex_rel):
+                    ok = _select_key(key)
+                    if ok and (highlight or line_no):
+                        self.preview.focus_highlight(highlight, line_no=line_no)
+                    return ok
+
+        # 5. Native block/artifact leaf matched by SHA-256 + filename (skipping 'retained-files' fallback!)
+        def _is_retained(k):
+            cur = self._parents.get(k)
+            while cur is not None:
+                if (self._nodes.get(cur) or {}).get('id') == 'retained-files':
+                    return True
+                cur = self._parents.get(cur)
+            return False
+
+        candidates = []
+        for key, node in self._nodes.items():
+            if node.get('kind') != 'block':
+                continue
+            prev = node.get('preview') or {}
+            p_sha = str(prev.get('sha256') or '')
+            p_path = str(prev.get('path') or '').replace('\\', '/').casefold()
+            p_name = str(prev.get('name') or node.get('name') or '').casefold()
+            p_fname = Path(p_path).name if p_path else ''
+            score = 0
+            if sha and p_sha == sha:
+                score += 10
+            if fname_low and p_fname == fname_low:
+                score += 6
+            elif obj_name and (p_name == obj_name.casefold() or p_name.startswith(obj_name.casefold() + ' ·')):
+                score += 5
+            if score >= 10 or (score >= 5 and not sha):
+                candidates.append((0 if not _is_retained(key) else 1, -score, key))
+        if candidates:
+            candidates.sort()
+            best_key = candidates[0][2]
+            ok = _select_key(best_key)
+            if ok and (highlight or line_no):
+                self.preview.focus_highlight(highlight, line_no=line_no)
+            return ok
+        return False
+
     def select_node(self, node):
         """Follow a preview link to the original tree node in its owning project."""
         current = self._nodes.get(self.view.currentIndex().data(NODE_ROLE), {})
@@ -891,17 +1048,65 @@ class RawBrowser(QWidget):
             self.view.expand(ancestor)
             self._remember(ancestor, True)
             ancestor = ancestor.parent()
+    def _selected_trace_query(self, *, use_preview=True):
+        # During tree changes the preview may still belong to the previous node.
+        if use_preview and self.preview.loading.isHidden():
+            from coordinator.signal_trace import normalize_siemens_addr, normalize_drive_param
+            editor = self.preview._source_editor
+            if editor is not None and editor.isVisibleTo(self.preview):
+                cursor = editor.textCursor()
+                if not cursor.hasSelection() and cursor.position() > 0:
+                    line = cursor.block().text()
+                    pos = cursor.positionInBlock()
+                    for match in re.finditer(r'[%#]?[\w]+(?:\.[\w]+)*(?:\[\d+\])?', line):
+                        if match.start() <= pos <= match.end():
+                            return match.group().lstrip('#')
+                selection = cursor.selectedText().strip().strip('"')
+                if selection and len(selection) <= 256 and '\u2029' not in selection:
+                    return selection
+            table = self.preview._table
+            if table.isVisibleTo(self.preview) and table.selectionModel() is not None:
+                rows = table.selectionModel().selectedIndexes()
+                if rows:
+                    values = [str(idx.data() or '').strip() for idx in rows if idx.row() == rows[0].row()]
+                    for value in values:
+                        if normalize_siemens_addr(value) or normalize_drive_param(value):
+                            return value
+                    if values and values[0] and not values[0].isdigit():
+                        return values[0]
+
+        node = self._nodes.get(self.view.currentIndex().data(NODE_ROLE))
+        if not node or node.get('kind') in ('machine', 'project', 'hardware', 'networks', 'programs', 'tia_section', 'tia_group'):
+            return ''
+        preview = node.get('preview') or {}
+        meta = preview.get('metadata') or {}
+        for candidate in (meta.get('block_symbol'), preview.get('block_name'), node.get('name')):
+            text = str(candidate or '').strip()
+            if not text:
+                continue
+            cleaned = re.split(r'\s*·\s*', text, maxsplit=1)[0].strip()
+            if cleaned and len(cleaned) >= 2:
+                return cleaned
+        return ''
+
+    def _emit_trace_signal(self):
+        query = self._selected_trace_query()
+        if query:
+            self.trace_signal_requested.emit(query)
+
     def _select(self, index, _previous):
         self._request += 1
         self._tab_request += 1
         self._preview_timer.stop()
         self._pending = None
         node = self._nodes.get(index.data(NODE_ROLE))
+        self.trace_button.setEnabled(bool(self._selected_trace_query(use_preview=False)))
         self.selection_changed.emit()
         if node is None:
             self._empty_preview()
         elif node.get('tabs'):
-            self._select_context_tab(0)
+            if not self._suppress_default_tab:
+                self._select_context_tab(0)
         elif node.get('lazy_preview'):
             self.preview.set_loading(node['name']);self._request_component(index.data(NODE_ROLE),preview_only=True)
         elif node.get('lazy') and node['kind']!='block':

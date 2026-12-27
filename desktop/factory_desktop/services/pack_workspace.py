@@ -238,7 +238,23 @@ def classic_path_map(library_root,receipt,*,files=None):
     if marker.stat().st_size!=pins[0]['bytes'] or digest(marker)!=pins[0]['sha256']:
         raise ValueError(('Копия маркера завершения RAW изменилась: ' if copied else 'Маркер завершения RAW изменился: ')+str(marker)+'. Историческая квитанция сохранена. Выберите другую версию или восстановите точную архивную копию.')
     if not copied:return None
+    from .pack_payloads import _make_fast_within
+    out_resolved, check_out = _make_fast_within(output)
+    _, check_target = _make_fast_within(target)
+    out_prefix = str(out_resolved).replace('\\', '/').rstrip('/')
+    out_prefix_cf = out_prefix.casefold()
     def mapped(path):
+        raw_s = str(path).replace('\\', '/').rstrip('/')
+        raw_cf = raw_s.casefold()
+        if raw_cf == out_prefix_cf:
+            return target
+        if raw_cf.startswith(out_prefix_cf + '/') and '/..' not in raw_s and '/../' not in raw_s:
+            member = raw_s[len(out_prefix) + 1:]
+            try:
+                check_out(member)
+                return check_target(member)
+            except ValueError:
+                pass
         source=no_links(path).resolve();member=relative_posix(source,output)
         return target if member=='.' else within(target,member)
     return mapped

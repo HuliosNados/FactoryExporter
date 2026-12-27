@@ -593,6 +593,7 @@ class _AwlEditor(QPlainTextEdit):
         self.updateRequest.connect(self._update_gutter)
         self._highlighter = highlighter_cls(self.document())
         self._search_match = None
+        self._highlight_lines: list[int] = []
         self._apply_theme()
         self.document().contentsChange.connect(self._source_changed)
         self.textChanged.connect(self._refresh_extra_selections)
@@ -607,13 +608,18 @@ class _AwlEditor(QPlainTextEdit):
         # Rehighlighting can emit textChanged without replacing any source text.
         if removed or added:
             self._search_match = None
+            self._highlight_lines = []
 
     def set_search_match(self, cursor):
         self._search_match = cursor
         self._refresh_extra_selections()
 
+    def set_highlight_lines(self, local_blocks):
+        self._highlight_lines = [int(b) for b in (local_blocks or ()) if int(b) >= 0]
+        self._refresh_extra_selections()
+
     def _refresh_extra_selections(self):
-        """Publish the search hit and the full-width NETWORK bands in Qt's paint order."""
+        """Publish target line bands, search hit and NETWORK bands in Qt's paint order."""
         selections = []
         if self._network_bands:
             network = QTextCharFormat()
@@ -627,9 +633,20 @@ class _AwlEditor(QPlainTextEdit):
                     band.format = network
                     selections.append(band)
                 block = block.next()
+        if self._highlight_lines:
+            line_fmt = QTextCharFormat()
+            line_fmt.setBackground(QColor('#4a3915' if self._dark else '#fef3c7'))
+            line_fmt.setProperty(QTextFormat.Property.FullWidthSelection, True)
+            for blk_no in self._highlight_lines:
+                blk = self.document().findBlockByNumber(blk_no)
+                if blk.isValid():
+                    band = QTextEdit.ExtraSelection()
+                    band.cursor = QTextCursor(blk)
+                    band.format = line_fmt
+                    selections.append(band)
         if self._search_match is not None:
             hit_format = QTextCharFormat()
-            hit_format.setBackground(QColor('#684717' if self._dark else '#fef08a'))
+            hit_format.setBackground(QColor('#684717' if self._dark else '#fde047'))
             hit_format.setForeground(QColor('#fff4ca' if self._dark else '#422006'))
             hit = QTextEdit.ExtraSelection()
             hit.cursor = self._search_match
@@ -1000,6 +1017,7 @@ class RawPreview(QWidget):
         self.source_pager.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._body.addWidget(self.source_pager)
         self._source_editor=None
+        self._pending_highlight = None
         self._logic_view = None
         self._awl = _AwlEditor(self)
         self._body.addWidget(self._awl, 1)
@@ -1876,6 +1894,7 @@ class RawPreview(QWidget):
             self._message.setText('Выберите вложенный объект.' if node.get('children') else
                                   'Сведения для предпросмотра отсутствуют.')
             self._message.show()
+        self._apply_pending_highlight()
 
     def _show_hardware_stations(self, stations, fields):
         from .ui_kit import KitIcon
@@ -1918,7 +1937,10 @@ class RawPreview(QWidget):
             self._tia_payload=(raw,prepared)
             smart = prepared.get('smart') or {}
             initial_mode = 'diagram' if (smart.get('hmi_screen') and smart.get('hmi_canvas')) else 'engineering'
+            if initial_mode == 'diagram' and self._pending_highlight and self._pending_highlight[0] and smart.get('rows'):
+                initial_mode = 'engineering'
             self._show_tia_mode(initial_mode)
+            self._apply_pending_highlight()
             return
 
         self._tia_payload=None
@@ -1950,6 +1972,95 @@ class RawPreview(QWidget):
                     self._logic_view = AwlView(self._awl, self.source_pager, highlighter_cls=_AwlHighlighter)
                     self._body.insertWidget(self._body.indexOf(self.source_pager), self._logic_view)
                 self._logic_view.load(prepared['awl_model'])
+        self._apply_pending_highlight()
+
+    def focus_highlight(self, needle: str = '', *, line_no: int = 0) -> None:
+        """Highlight and scroll to an exact source line or matching table row (now or after async load)."""
+        needle_str = str(needle or '').strip()
+        line_int = int(line_no or 0)
+        if not needle_str and line_int <= 0:
+            self._pending_highlight = None
+            return
+        self._pending_highlight = (needle_str, line_int)
+        self._apply_pending_highlight()
+
+    def _apply_pending_highlight(self) -> bool:
+        """Apply any queued line/token highlight once the target source or table is visible."""
+        if self._pending_highlight is None or not self.loading.isHidden():
+            return False
+        needle, line_no = self._pending_highlight
+        if (self._logic_view is not None and not self._logic_view.isHidden()
+                and self._logic_view.is_diagram_active() and (line_no > 0 or needle)):
+            self._logic_view.tabs.setCurrentIndex(0)
+        editor = self._source_editor
+        if editor is not None and not editor.isHidden():
+            self._pending_highlight = None
+            is_code = editor in (self._awl, self._vbs)
+            if line_no > 0:
+                local_blk = self.source_pager.goto_line(line_no)
+                blk = editor.document().findBlockByNumber(local_blk)
+                if blk.isValid():
+                    cursor = QTextCursor(blk)
+                    editor.setTextCursor(cursor)
+                    editor.centerCursor()
+                    if is_code:
+                        editor.set_highlight_lines([local_blk])
+                        if needle:
+                            line_text = blk.text()
+                            idx = line_text.casefold().find(needle.casefold())
+                            if idx >= 0:
+                                tok = QTextCursor(blk)
+                                tok.setPosition(blk.position() + idx)
+                                tok.setPosition(blk.position() + idx + len(needle), QTextCursor.MoveMode.KeepAnchor)
+                                editor.set_search_match(tok)
+                            self.source_pager.search.blockSignals(True)
+                            self.source_pager.search.setText(needle)
+                            self.source_pager.search.blockSignals(False)
+                    else:
+                        dark = editor.palette().color(QPalette.ColorRole.Base).lightness() < 128
+                        fmt = QTextCharFormat()
+                        fmt.setBackground(QColor('#4a3915' if dark else '#fef3c7'))
+                        fmt.setProperty(QTextFormat.Property.FullWidthSelection, True)
+                        sel = QTextEdit.ExtraSelection()
+                        sel.cursor = cursor
+                        sel.format = fmt
+                        editor.setExtraSelections([sel])
+                return True
+            if needle:
+                found = self.source_pager.find_first(needle)
+                if found:
+                    cur = editor.textCursor()
+                    editor.centerCursor()
+                    if is_code:
+                        editor.set_highlight_lines([cur.blockNumber()])
+                return bool(found)
+            return True
+
+        model = self._table.model()
+        if not self._table.isHidden() and model is not None:
+            self._pending_highlight = None
+            if needle:
+                self.table_search.setText(needle)
+                if model.rowCount() == 0 and '.' in needle:
+                    # Retry with the most specific tail or base token if a qualified name didn't match as one cell.
+                    for cand in (needle.rsplit('.', 1)[-1], needle.split('.', 1)[0]):
+                        self.table_search.setText(cand)
+                        if model.rowCount() > 0:
+                            break
+                if model.rowCount() == 0:
+                    self.table_search.clear()
+                if model.rowCount() > 0:
+                    idx0 = model.index(0, 0)
+                    self._table.selectRow(0)
+                    self._table.scrollTo(idx0, QAbstractItemView.ScrollHint.PositionAtCenter)
+            elif line_no >= 2 and model.rowCount() > 0:
+                target_row = min(model.rowCount() - 1, max(0, line_no - 2))
+                idx = model.index(target_row, 0)
+                self._table.selectRow(target_row)
+                self._table.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+            return True
+
+        return False
 
     def _show_source(self, editor, heading, kind, title, text, pages):
         """Publish the format and line count once and feed the read-only editor."""

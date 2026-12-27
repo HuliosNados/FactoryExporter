@@ -4,7 +4,11 @@
 
 В [презентации Factory Exporter](FactoryExporter.html) собраны схема выгрузки, интерактивные примеры, [история развития продукта](FactoryExporter.html#roadmap) и [предложения для обсуждения](FactoryExporter.html#plans). HTML-файл открывается локально в браузере.
 
-> Документ составлен с учётом общих правил работы репозитория (`AGENTS.md`, `desktop/docs/ARCHITECTURE.md`, `docs/PORTABILITY_RU.md`): все изменения выполняются строго в слое `desktop/factory_desktop/ui/` поверх существующих сервисов `coordinator/` и `factory_desktop/services/`, без изменения форматов RAW, квитанций, контрактов данных и запуска через `Start-FactoryExporter.ps1` / `Launch-FactoryExporter.ps1`.
+**После UX 07.** В v0.6.1 добавлены профили TIA Portal и просмотр VBScript.
+В v0.6.2 реализована [сквозная навигация](UI_CHANGELOG.md) по сигналам между RAW, PDF и MCP.
+[Статус проверки](STATUS.md) ведётся отдельно от приёмки этапов UX 07.
+
+> План UX 07 составлен с учётом общих правил работы репозитория (`AGENTS.md`, `desktop/docs/ARCHITECTURE.md`, `docs/PORTABILITY_RU.md`): изменения UX 07 выполняются строго в слое `desktop/factory_desktop/ui/` поверх существующих сервисов `coordinator/` и `factory_desktop/services/`, без изменения форматов RAW, квитанций, контрактов данных и запуска через `Start-FactoryExporter.ps1`.
 
 ---
 

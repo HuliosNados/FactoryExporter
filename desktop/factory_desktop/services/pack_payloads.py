@@ -1,10 +1,54 @@
 """Explicit payload reads for transfer/index; catalogue search never calls this."""
-import csv,hashlib,io,json,ntpath,re
+import csv,hashlib,io,json,ntpath,os,re,stat
 from collections import defaultdict
-from pathlib import Path
-from coordinator.files import within,no_links,digest,read_json,relative_posix,shared_read
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from coordinator.files import within,no_links,source_path,digest,read_json,relative_posix,shared_read
 from coordinator.classic_legacy import path_key
 from coordinator.delivery import validate_destination
+
+
+def _check_leaf_no_reparse(path: Path) -> None:
+    """Reject a symlink or Windows reparse tag on one path segment."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+        raise ValueError('REPARSE_PATH')
+
+
+def _make_fast_within(root: Path):
+    """Per-call directory-cached equivalent of ``within(root, relative)``.
+
+    Verifies every ancestor directory with ``lstat()`` at most once per call and
+    checks every leaf file with ``lstat()``, preserving strict symlink/junction
+    and boundary guarantees without repeating parent walks thousands of times.
+    """
+    root_resolved = source_path(root)
+    verified_dirs: set[Path] = {root_resolved}
+
+    def check(relative: str) -> Path:
+        value = str(relative)
+        parts = PurePosixPath(value).parts
+        if (not value or '\\' in value or ':' in value or not parts or
+                PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute() or
+                any(p in ('.', '..') or p.endswith((' ', '.')) or any(ord(c) < 32 for c in p) for p in parts)):
+            raise ValueError('PATH_BOUNDARY')
+        candidate = root_resolved / value
+        pending: list[Path] = []
+        cur = candidate.parent
+        while cur not in verified_dirs:
+            if cur == cur.parent:
+                raise ValueError('PATH_BOUNDARY')
+            pending.append(cur)
+            cur = cur.parent
+        for d in reversed(pending):
+            _check_leaf_no_reparse(d)
+            verified_dirs.add(d)
+        _check_leaf_no_reparse(candidate)
+        return candidate
+
+    return root_resolved, check
 
 
 def _read_pinned_json(path,pin,message):
@@ -37,7 +81,7 @@ def portable_manifest(catalog,version,*,files=None):
     return path,manifest
 
 
-def resolve_payloads(catalog,version,workspace,*,files=None):
+def resolve_payloads(catalog,version,workspace,*,files=None,member_filter=None):
     """Yield pinned files; all candidates stay within an explicitly trusted root."""
     from factory_desktop.workers.cancellation import check_cancelled
     locator=version['locator']
@@ -50,8 +94,12 @@ def resolve_payloads(catalog,version,workspace,*,files=None):
             path=within(catalog.root,reference['path']);files.watch(path)
             if reference['sha256']!=version['receipt_sha256'] or digest(path)!=reference['sha256']:
                 raise ValueError('Копия квитанции изменилась')
+        _, check_manifest = _make_fast_within(manifest_path.parent)
         for ref in manifest['files']:
-            check_cancelled();source=within(manifest_path.parent,ref['path'])
+            check_cancelled()
+            if member_filter is not None and not member_filter(ref.get('original_member') or ref.get('relative_path') or ref.get('path') or ''):
+                continue
+            source=check_manifest(ref['path'])
             yield dict(ref,source=source)
         return
     from .pack_workspace import legacy_owner,classic_path_map
@@ -67,15 +115,36 @@ def resolve_payloads(catalog,version,workspace,*,files=None):
         output=within(destination,relative_posix(output,destination))
         refs=result['raw_files'];path_map=classic_path_map(catalog.root,receipt,files=files)
         if result.get('direct_output') is not True or result.get('source_mode')!='ORIGINAL':raise ValueError('Неподдерживаемая историческая выгрузка Classic')
+        output_resolved, check_output = _make_fast_within(output)
+        out_prefix = str(output_resolved).replace('\\', '/').rstrip('/') + '/'
+        out_prefix_cf = out_prefix.casefold() if os.name == 'nt' else out_prefix
         for ref in refs:
-            check_cancelled();source=no_links(ref['path']).resolve();relative=relative_posix(source,output);source=within(output,relative)
+            check_cancelled()
+            raw_path = ref['path']
+            if member_filter is not None and not member_filter(raw_path):
+                continue
+            norm_raw = raw_path.replace('\\', '/')
+            norm_cmp = norm_raw.casefold() if os.name == 'nt' else norm_raw
+            if norm_cmp.startswith(out_prefix_cf) and '/..' not in norm_raw and '/../' not in norm_raw:
+                relative = norm_raw[len(out_prefix):]
+                try:
+                    source = check_output(relative)
+                except ValueError:
+                    source=no_links(raw_path).resolve();relative=relative_posix(source,output);source=within(output,relative)
+            else:
+                source=no_links(raw_path).resolve();relative=relative_posix(source,output);source=within(output,relative)
             if path_map:source=path_map(source)
-            yield dict(relative_path=relative,source=source,sha256=ref['sha256'],bytes=ref['bytes'],original_member=ref['path'])
+            yield dict(relative_path=relative,source=source,sha256=ref['sha256'],bytes=ref['bytes'],original_member=raw_path)
     else:
+        _, check_ws = _make_fast_within(workspace)
         for ref in result['files']:
-            check_cancelled();source=within(workspace,ref['path'])
+            check_cancelled()
+            if member_filter is not None and not member_filter(ref['path']):
+                continue
+            source=check_ws(ref['path'])
             yield dict(relative_path=ref['path'],source=source,sha256=ref['sha256'],bytes=ref['bytes'],original_member=ref['path'])
-    yield dict(relative_path='RECEIPT.json',source=receipt_path,sha256=version['receipt_sha256'],bytes=receipt_path.stat().st_size,original_member='RECEIPT.json')
+    if member_filter is None or member_filter('RECEIPT.json'):
+        yield dict(relative_path='RECEIPT.json',source=receipt_path,sha256=version['receipt_sha256'],bytes=receipt_path.stat().st_size,original_member='RECEIPT.json')
 
 
 def payload_index(library_root,workspace,version_id,*,selected=None,portable=False):
@@ -238,6 +307,14 @@ def index_objects(catalog,selections,workspace):
         if version['project_pack_id']!=choice['project_pack_id']:raise ValueError('Версия принадлежит другому проекту.')
         project_env=catalog.get_project(choice['project_pack_id']).get('environment')
         refs=list(resolve_payloads(catalog,version,workspace));edges,tables=_classic_call_edges(refs) if project_env=='STEP7_CLASSIC' else ({},{})
+        owners = {}
+        if project_env == 'TIA_PORTAL':
+            from coordinator.signal_trace import tia_owners, tia_owner
+            for item in refs:
+                if Path(item['relative_path']).name == 'objects.jsonl':
+                    payload = Path(item['source']).read_bytes()
+                    if hashlib.sha256(payload).hexdigest() == item['sha256']:
+                        owners.update(tia_owners(payload))
         for ref in refs:
             from factory_desktop.workers.cancellation import check_cancelled
             check_cancelled()
@@ -249,7 +326,7 @@ def index_objects(catalog,selections,workspace):
             if data is None:data=_index_bytes(ref)
             member=ref.get('original_member') or ref['relative_path']
             yield dict(object_id=member,logical_object_id=_logical_ref(ref),project_pack_id=choice['project_pack_id'],version_id=choice['version_id'],raw_sha256=ref['sha256'],
-                kind=Path(ref['relative_path']).suffix.lstrip('.').upper(),content=data,provenance={'member':member,'relative_path':ref['relative_path'],'name':Path(ref['relative_path']).name},dependencies=edges.get(member,[]))
+                kind=Path(ref['relative_path']).suffix.lstrip('.').upper(),content=data,provenance={'member':member,'relative_path':ref['relative_path'],'name':Path(ref['relative_path']).name,**({'signal_owner':tia_owner(member,owners)} if owners else {})},dependencies=edges.get(member,[]))
 
 
 def portable_records(catalog,pack,version):

@@ -689,8 +689,12 @@ def stylesheet(theme):
     QLabel#notReadyProjectName {color:%(kit_text)s; font-size:12px;}
     QLabel#notReadyProjectPath {color:%(kit_secondary)s; font-family:%(font_mono)s; font-size:11px;}
     QListWidget#systemPicker {background:%(panel)s; border:0;}
-    QListWidget#systemPicker::item {background:%(button)s; border:1px solid %(line)s; border-radius:%(radius_control)spx; margin:3px 0; padding:12px 10px; font-size:12px; min-height:19px;}
-    QListWidget#systemPicker::item:selected {background:%(selected)s; border-color:%(accent)s;}
+    QListWidget#systemPicker::item {background:%(button)s; color:%(fg)s; border:1px solid %(line)s; border-radius:%(radius_control)spx; margin:3px 0; padding:12px 10px; font-size:12px; min-height:19px;}
+    QListWidget#systemPicker::item:selected,QListWidget#systemPicker::item:selected:!active {background:%(selected)s; color:%(fg)s; border-color:%(accent)s;}
+    QTreeWidget#signalTraceTree {background:%(panel)s; border:1px solid %(line)s; border-radius:%(radius_card)spx; font-size:12px; outline:0;}
+    QTreeWidget#signalTraceTree::item {min-height:24px; padding:3px 6px; border:0; border-left:3px solid transparent; color:%(fg)s;}
+    QTreeWidget#signalTraceTree::item:hover {background:%(hover)s; color:%(fg)s;}
+    QTreeWidget#signalTraceTree::item:selected,QTreeWidget#signalTraceTree::item:selected:!active {background:%(selected)s; color:%(fg)s; border-left:3px solid %(accent)s;}
     QFrame#chatPresetCard {background:%(kit_card)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
     QFrame#chatPresetCard:hover {border-color:%(accent)s;}
     QFrame#chatPresetCard[selected="true"] {background:%(selected)s; border:1px solid %(accent)s;}

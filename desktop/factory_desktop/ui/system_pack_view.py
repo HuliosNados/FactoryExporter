@@ -17,7 +17,7 @@ class SystemPackView(QWidget):
         self.open_raw_button.setObjectName('primaryButton')
         self.open_raw_button.clicked.connect(self.raw_requested)
         row.addWidget(self.open_raw_button)
-        self.tabs=Segments(('Проекты','Документация'));self.tabs.setObjectName('projectTabs');self.tabs.layout().setContentsMargins(0,0,0,0)
+        self.tabs=Segments(('Проекты','Документация','Сквозная навигация'));self.tabs.setObjectName('projectTabs');self.tabs.layout().setContentsMargins(0,0,0,0)
         for button in self.tabs.buttons:button.setObjectName('projectTab')
         self.tabs.currentIndexChanged.connect(self.tab_requested.emit);h.addWidget(self.tabs)
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);self.scroll=QScrollArea();self.scroll.setFrameShape(QFrame.Shape.NoFrame);self.scroll.setWidgetResizable(True);self.scroll.setObjectName('transparentContainer');layout.addWidget(self.scroll)

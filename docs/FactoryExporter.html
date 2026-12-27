@@ -605,9 +605,9 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
-              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">v0.6.1 · GitHub</a></span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">v0.6.2 · GitHub</a></span>
               <span data-i18n="hero.langs">RU · EN · DE · 中文 · ES</span>
-              <time datetime="2026-12-26" data-i18n="hero.date">26 декабря 2026</time>
+              <time datetime="2026-12-28" data-i18n="hero.date">28 декабря 2026</time>
             </div>
           </div>
           <figure class="hero-art">
@@ -1086,7 +1086,7 @@ p1082,0,1500,rpm</pre>
       <div class="timeline-intro">
         <p class="eyebrow" data-i18n="rm.eyebrow">История и планы</p>
         <h2 id="history-title" data-i18n="rm.title">Дорожная карта</h2>
-        <p data-i18n="rm.intro">Что уже работает в Factory Exporter и что обсуждаем дальше. Состояние на 26 декабря 2026&nbsp;года.</p>
+        <p data-i18n="rm.intro">Что уже работает в Factory Exporter и что обсуждаем дальше. Состояние на 28 декабря 2026&nbsp;года.</p>
         <div class="switch" id="filter" role="group" aria-label="Этапы дорожной карты" data-i18n-aria="rm.filterAria">
           <button data-filter="all" aria-pressed="true" data-i18n="rm.fAll">Все этапы</button>
           <button data-filter="done" aria-pressed="false" data-i18n="rm.fDone">Готово</button>
@@ -1227,15 +1227,26 @@ p1082,0,1500,rpm</pre>
               <p class="answer" data-i18n-html="rm.m12a">Исходники без приватной истории доступны в <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">репозитории GitHub</a>, а портативная сборка, учебный пакет <code>DemoLine_01_PortablePack.zip</code> и контрольные суммы <code>SHA256SUMS.txt</code> — на странице <a href="https://github.com/HuliosNados/FactoryExporter/releases" target="_blank" rel="noopener">GitHub Releases</a>. Для баг-репортов и идей открыты GitHub Issues и Discussions.</p>
             </details>
           </li>
-          <li class="milestone today" data-stage="done" id="current">
+          <li class="milestone" data-stage="done">
             <details>
               <summary>
-                <span class="date" data-i18n-html="rm.m13d">26 декабря 2026 <b>Текущее состояние</b></span>
+                <span class="date" data-i18n="rm.m13d">26 декабря 2026</span>
                 <span data-i18n="rm.m13t">v0.6.1 — Быстрая выгрузка TIA Portal (Compact), VBScript HMI и слияние Project Pack</span>
                 <span class="summary" data-i18n="rm.m13s">Инженерный профиль TIA Portal (в 5,6× быстрее и на 64 % компактнее без потерь), подсветка VBScript и списки текстов HMI, сравнение Full ↔ Compact, объединение Project Pack и правило при нехватке ОЗУ.</span>
                 <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
               </summary>
               <p class="answer" data-i18n-html="rm.m13a">В профиле «TIA: Инженерная» (Compact) пропускаются дублирующиеся дочерние теги при выгруженной таблице тегов, графика и циклы — на реальном HMI-проекте TIA V15.1 время воркера сократилось с 15 мин до 2 мин 43 с, файлов стало на 93 % меньше при 100 % совпадении инженерных XML и тегов. Добавлены ветки «Скрипты (VBScript)» с подсветкой синтаксиса и «Списки текстов», сравнение версий <code>Full ↔ Compact</code> без ложных удалений, слияние Project Pack одной среды и настройка поведения при свободной ОЗУ &lt; 1 ГБ. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Скачать v0.6.1 на GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date" data-i18n-html="rm.m14d">28 декабря 2026 <b>Текущее состояние</b></span>
+                <span data-i18n="rm.m14t">v0.6.2 — Сквозная навигация по сигналу (RAW + PDF + MCP)</span>
+                <span class="summary" data-i18n="rm.m14s">Трассировка сигнала от PDF-схемы через аппаратуру и логику ПЛК до HMI и привода, выбор версий RAW для карты, диагностика покрытия, подсветка в PDF и инструмент MCP trace_signal.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer" data-i18n-html="rm.m14a">В System Pack появилась вкладка «Сквозная навигация» (также доступна из Project Pack и просмотра RAW). Введите адрес (<code>I0.0</code> / <code>E0.0</code>, <code>DB120.DBX1.0</code>), символ, тег HMI или параметр привода (<code>p840</code>), чтобы увидеть разделы PDF / HW / PLC / HMI / Привод, диагностику покрытия, переходы в код и PDF с подсветкой совпадений. Кнопка «Версии RAW» выбирает срезы для карты без изменения основных версий библиотеки, а MCP-клиенты получили инструмент <code>trace_signal</code>. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">Релиз v0.6.2 на GitHub</a>.</p>
             </details>
           </li>
         </ol>
@@ -1244,7 +1255,7 @@ p1082,0,1500,rpm</pre>
             <h3 id="plans-title" data-i18n="plans.title">Направления развития</h3>
             <span class="proposed" data-i18n="plans.badge">На обсуждении</span>
           </div>
-          <p class="plans-note" data-i18n="plans.note">Четыре предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
+          <p class="plans-note" data-i18n="plans.note">Три предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
           <div class="directions">
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
@@ -1263,12 +1274,6 @@ p1082,0,1500,rpm</pre>
               <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
               <b data-i18n="plans.p5t">Надёжность выгрузки</b>
               <span data-i18n="plans.p5d">Настраивать проверки и устранять типовые причины сбоев прямо в окне задания.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-signal" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#route"/></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
-              <b data-i18n="plans.p6t">Сквозная навигация</b>
-              <span data-i18n="plans.p6d">Проследить путь сигнала от листа схемы до блока ПЛК, экрана HMI и привода.</span>
             </button>
           </div>
         </section>
@@ -1309,7 +1314,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
-      <p data-i18n-html="footer.meta">Windows · v0.6.1 · RU / EN / DE / 中文 / ES · 26 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <p data-i18n-html="footer.meta">Windows · v0.6.2 · RU / EN / DE / 中文 / ES · 28 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span data-i18n="footer.top">Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </footer>
@@ -1346,7 +1351,7 @@ p1082,0,1500,rpm</pre>
     <p><b>Что увидите.</b> Схемы и элементы экранов, теги и связи ПЛК, дискретные и аналоговые аварии, текстовые списки и декодированные скрипты VBScript. Поддержаны сравнение по GUID, поисковый индекс, экспорт для ИИ-чата и MCP.</p>
     <a class="action primary" href="#workflow">Этапы выгрузки <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
   </template>
-  <!-- Карточки предложений описывают желаемые сценарии. Они не запускают адаптеры
+  <!-- Карточки описывают разработки и предложения. Они не запускают адаптеры
        и не меняют настройки установленного приложения. -->
   <template id="plan-wincc">
     <p class="eyebrow">На обсуждении · SCADA</p>
@@ -1377,21 +1382,21 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример результата</b>Выгрузка сохранена. Два объекта недоступны. Повторная сверка SHA-256 отложена. Актуальность исходника не проверялась.</p>
   </template>
   <template id="plan-signal">
-    <p class="eyebrow">На обсуждении · Библиотека</p>
+    <p class="eyebrow">Реализовано в v0.6.2 · Библиотека</p>
     <h2>Сквозная навигация</h2>
-    <p>Связать объекты из разных проектов одной системы. Из каждого звена можно будет перейти к исходному файлу, конкретной версии блока или странице документа.</p>
-    <p>Адреса, явные ссылки и привязки помогут подтвердить связь. Совпадения только по имени покажем отдельно, чтобы инженер мог проверить их вручную.</p>
-    <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно будет перейти к объекту привода.</p>
+    <p>В System Pack откройте вкладку «Сквозная навигация» и введите адрес, например I0.0. Из результатов можно перейти к сохранённому коду, таблице или странице PDF с подсветкой совпадений.</p>
+    <p>Адреса и явные привязки подтверждают связь. Совпадения по имени показаны отдельно и требуют проверки инженером.</p>
+    <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно перейти к объекту привода.</p>
   </template>
   <template id="latest">
-    <p class="eyebrow">26 декабря 2026 · v0.6.1</p>
+    <p class="eyebrow">28 декабря 2026 · v0.6.2</p>
     <h2>Что нового</h2>
-    <p><b>Быстрая инженерная выгрузка TIA Portal (Compact / Full).</b> Переключатель «TIA: Инженерная» (по умолчанию) пропускает дубли дочерних тегов при выгруженной таблице тегов, графику и циклы: на реальном HMI-проекте V15.1 ускорение 5,6×, файлов меньше на 93 %, объём меньше на 64 % при 100 % совпадении инженерных XML и тегов.</p>
-    <p><b>Скрипты VBScript и списки текстов HMI.</b> В дереве RAW для TIA Portal выделены ветки «Скрипты (VBScript)» с подсветкой синтаксиса WinCC API и «Списки текстов» с табличным просмотром.</p>
-    <p><b>Слияние Project Pack и сравнение Full ↔ Compact.</b> Версии Full и Compact объединяются в один Project Pack (автоматически и вручную через меню «Объединить с другим Project Pack…» без копирования RAW), а сравнение не даёт ложных удалений и игнорирует штамп &lt;Created&gt;.</p>
-    <p><b>Контроль памяти и чистые имена.</b> В окне нехватки ОЗУ добавлен флажок «Запомнить и больше не спрашивать» + выбор правила в настройках; из имён локальных TIA-проектов убран лишний префикс «Локальный проект · ».</p>
+    <p><b>Сквозная навигация по сигналу (RAW + PDF).</b> В System Pack добавлена вкладка «Сквозная навигация» (также открывается из Project Pack кнопкой «Сигналы» и из просмотра RAW пунктом «Проследить сигнал»). Ищет по адресу (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), символу, тегу HMI и параметру привода (<code>p840</code>), разделяя подтверждённые связи и совпадения по имени.</p>
+    <p><b>Покрытие данных и выбор версий RAW.</b> Полоса PDF / HW / PLC / HMI / Привод и окно «Покрытие данных» показывают прочитанные и пропущенные файлы и текстовые страницы PDF; кнопка «Версии RAW» позволяет выбирать исторические версии проектов для карты без изменения основных версий в библиотеке.</p>
+    <p><b>Переходы с подсветкой в код и PDF.</b> Кнопка «Открыть» переходит прямо на нужную строку кода, в отфильтрованную таблицу или на страницу PDF с подсветкой буквальных совпадений и поддержкой возврата по истории.</p>
+    <p><b>MCP-инструмент <code>trace_signal</code>.</b> Совместимые ИИ-клиенты могут запрашивать сквозную трассировку сигнала по проверенному снимку локального индекса в режиме read-only.</p>
     <div class="row dialog-actions">
-      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Скачать v0.6.1 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">Открыть v0.6.2 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
       <a class="action" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </template>
@@ -1414,7 +1419,7 @@ p1082,0,1500,rpm</pre>
       'hero.ctaDemo': 'Try interactive demo',
       'hero.ctaFlow': 'How it works',
       'hero.langs': 'RU · EN · DE · 中文 · ES',
-      'hero.date': 'December 26, 2026',
+      'hero.date': 'December 28, 2026',
       'art.title': 'From PLC project to verified RAW pack',
       'art.descr': 'PLC rack with CPU and I/O modules. Teal data paths lead from the rack to a stack of files representing an offline read-only project export.',
       'art.plc': 'PLC',
@@ -1510,7 +1515,7 @@ p1082,0,1500,rpm</pre>
       'demo.statusLib': 'Engineering Library',
       'rm.eyebrow': 'History & roadmap',
       'rm.title': 'Roadmap',
-      'rm.intro': 'What already works in Factory Exporter and what we are exploring next. Status as of December 26, 2026.',
+      'rm.intro': 'What already works in Factory Exporter and what we are exploring next. Status as of December 28, 2026.',
       'rm.filterAria': 'Roadmap filter',
       'rm.fAll': 'All stages',
       'rm.fDone': 'Shipped',
@@ -1563,13 +1568,17 @@ p1082,0,1500,rpm</pre>
       'rm.m12t': 'Open-source v0.6.0 release on GitHub',
       'rm.m12s': 'Published clean MIT-licensed source code, a standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this interactive overview on GitHub Pages.',
       'rm.m12a': 'Clean source code is live in the <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub repository</a>, while portable Windows archives, <code>DemoLine_01_PortablePack.zip</code>, and <code>SHA256SUMS.txt</code> are published on <a href="https://github.com/HuliosNados/FactoryExporter/releases" target="_blank" rel="noopener">GitHub Releases</a>. Feedback and ideas are welcome via GitHub Issues and Discussions.',
-      'rm.m13d': 'Dec 26, 2026 <b>Current release</b>',
+      'rm.m13d': 'Dec 26, 2026',
       'rm.m13t': 'v0.6.1 — Fast TIA Portal Compact export, HMI VBScript viewer & Project Pack merge',
       'rm.m13s': 'Engineering Compact profile for TIA Portal (5.6× faster, 64% smaller with zero engineering data loss), VBScript syntax highlighting & TextLists, Full ↔ Compact diff, Project Pack merging, and low-RAM policy.',
       'rm.m13a': 'In TIA Compact mode, redundant per-tag exports are skipped when their parent TagTable succeeds alongside raster graphics and cycles — cutting real V15.1 HMI export time from 15 min to 2m 43s (−93% files, 100% identical engineering XMLs &amp; tags). Also adds syntax-highlighted HMI VBScript &amp; TextLists, profile-aware <code>Full ↔ Compact</code> diffing, same-environment Project Pack merging, and a configurable low-RAM policy. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub</a>.',
-      'plans.title': 'Future directions',
-      'plans.badge': 'Under discussion',
-      'plans.note': 'Four proposals for upcoming releases. Priority and timing remain open to community feedback on GitHub.',
+      'rm.m14d': 'Dec 28, 2026 <b>Current release</b>',
+      'rm.m14t': 'v0.6.2 — Cross-System Signal Trace (RAW + PDF + MCP)',
+      'rm.m14s': 'Trace signals end-to-end across PDF schematics, hardware, PLC logic, HMI screens/tags, and SINAMICS drives with scoped sources, RAW version picker, coverage diagnostics, PDF hit highlighting, and MCP trace_signal.',
+      'rm.m14a': 'Adds the <b>Signal Trace</b> tab inside System Pack (plus direct entry from Project Pack and RAW preview). Query an address (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), symbol, HMI tag, or drive parameter (<code>p840</code>) to inspect verified links vs. name-only matches across PDF / HW / PLC / HMI / Drive, jump straight to highlighted source lines or PDF pages, switch RAW snapshots per map without modifying primary library versions, and call <code>trace_signal</code> from MCP clients. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">View v0.6.2 on GitHub</a>.',
+      'plans.title': 'Development roadmap',
+      'plans.badge': 'Proposed',
+      'plans.note': 'Three proposals for upcoming releases. Priority and scope are open for discussion on GitHub.',
       'plans.p1t': 'WinCC Classic / V7 integration',
       'plans.p1d': 'Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.',
       'plans.p3t': 'PLC backup archive',
@@ -1579,7 +1588,7 @@ p1082,0,1500,rpm</pre>
       'plans.p5t': 'Export resilience',
       'plans.p5d': 'Surface actionable fixes for common adapter failures right inside the Export Queue.',
       'plans.p6t': 'Cross-system signal tracing',
-      'plans.p6d': 'Follow a signal end-to-end from PDF schematic to PLC block, HMI screen, and drive parameter.',
+      'plans.p6d': 'Available in source. Trace a signal from a PDF schematic to PLC logic, HMI objects and drives.',
       'faq.eyebrow': 'FAQ',
       'faq.title': 'Before you start',
       'faq.q1': 'Which computer needs Siemens software?',
@@ -1592,7 +1601,7 @@ p1082,0,1500,rpm</pre>
       'faq.a4': 'Attach PDF schematics to any project or system; scanned PDFs support optional manual OCR via Tesseract. Transfer (ZIP) packages selected RAW versions and PDF revisions with SHA-256 verification. Search indexes live separately and can be rebuilt after import.',
       'faq.q5': 'How do Search Index, AI chat export, and MCP fit together?',
       'faq.a5': 'The Search Index is a local SQLite FTS5 snapshot of selected RAW versions and PDFs. From it you can export structured Markdown files for AI chat or connect an MCP client to read objects with source citations. The MCP server is strictly read-only.',
-      'footer.meta': 'Windows · v0.6.1 · RU / EN / DE / 中文 / ES · December 26, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a>',
+      'footer.meta': 'Windows · v0.6.2 · RU / EN / DE / 中文 / ES · December 28, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a>',
       'footer.top': 'Back to top',
       'dlg.close': 'Close',
     };
@@ -1606,8 +1615,8 @@ p1082,0,1500,rpm</pre>
       'plan-backup': '<p class="eyebrow">Proposed · Archive</p><h2>PLC backup archive</h2><p>Today RAW snapshots come from saved engineering projects. For backups pulled directly from controllers, we envision a dedicated per-PLC history archive.</p><p>Each backup records timestamp, source, contents, and engineer notes — with version pinning and configurable retention rules.</p><p class="example"><b>Key validation</b>Each PLC family requires explicit verification of backup completeness and restore readiness before marking a backup as restorable.</p>',
       'plan-tia': '<p class="eyebrow">Proposed · TIA Portal</p><h2>TIA Portal export profiles</h2><p>Benchmark export time, file count, and disk size per object category to identify what RAW browsing, diffing, search, and AI export actually need.</p><p>Offer Full and Compact profiles while recording engineer-excluded groups separately from failed objects in the receipt.</p><p class="example"><b>Measuring the gain</b>Compare both profiles on identical projects to quantify time and storage savings without sacrificing offline usability.</p>',
       'plan-reliability': '<p class="eyebrow">Proposed · Export Queue</p><h2>Export resilience</h2><p>Pair common adapter failures with one-click recovery actions inside the Export Queue — extending timeouts, switching temp folders, or retrying a single stage — and save working presets per project.</p><p>Let engineers tune deferred SHA-256 re-verification and source freshness checks while keeping original project protection mandatory.</p><p class="example"><b>Example outcome</b>Export saved. Two objects unavailable. Secondary SHA-256 check deferred. Source freshness skipped.</p>',
-      'plan-signal': '<p class="eyebrow">Proposed · Engineering Library</p><h2>Cross-system signal tracing</h2><p>Link matching objects across projects inside a System Pack so every hop opens the exact source file, block version, or PDF schematic page.</p><p>Hardware addresses and explicit references confirm links automatically, while name-only matches are clearly separated for engineer review.</p><p class="example"><b>Example trace</b>PDF schematic → PLC input → symbol → program block → HMI tag → drive parameter.</p>',
-      latest: '<p class="eyebrow">December 26, 2026 · v0.6.1</p><h2>What’s new</h2><p><b>Fast TIA Portal Compact / Full profiles.</b> Default “TIA: Engineering” (Compact) skips redundant child tag exports when parent TagTables succeed plus graphics &amp; cycles — 5.6× faster, 93% fewer files, and 64% smaller on real V15.1 HMI projects with 100% identical engineering XMLs &amp; tags.</p><p><b>HMI VBScript &amp; TextLists viewer.</b> Dedicated “Scripts (VBScript)” tree branch with WinCC API syntax highlighting and tabular “Text Lists” view.</p><p><b>Project Pack merge &amp; Full ↔ Compact diff.</b> Automatic and manual same-environment Project Pack merging (without touching RAW bytes on disk) plus profile-aware version comparison ignoring &lt;Created&gt; timestamp noise.</p><p><b>Low-RAM policy &amp; cleaner project names.</b> “Remember and don’t ask again” checkbox + Settings policy for &lt;1 GB free RAM, and removed redundant local placeholder prefixes on TIA projects.</p><div class="row dialog-actions"><a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a><a class="action" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a></div>',
+      'plan-signal': '<p class="eyebrow">Shipped in v0.6.2 · Engineering Library</p><h2>Cross-system signal tracing</h2><p>Open the Signal Trace tab in a System Pack and enter an address such as I0.0. Jump from a result straight to saved code, filtered tables, or a highlighted PDF page.</p><p>Hardware addresses and explicit references confirm links automatically, while name-only matches are clearly separated for engineer review.</p><p class="example"><b>Example trace</b>PDF schematic → PLC input → symbol → program block → HMI tag → drive parameter.</p>',
+      latest: '<p class="eyebrow">December 28, 2026 · v0.6.2</p><h2>What’s new</h2><p><b>Cross-System Signal Trace (RAW + PDF).</b> Added the “Signal Trace” tab in System Pack (also accessible via “Signals” in Project Pack and “Trace signal” in RAW preview). Query PLC addresses (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), symbols, HMI tags, or drive parameters (<code>p840</code>), with confirmed links clearly separated from name-only matches.</p><p><b>Data coverage &amp; per-map RAW version selector.</b> Coverage bar (PDF / HW / PLC / HMI / Drive) and Coverage dialog surface scanned/skipped files and text-searchable PDF pages; “RAW versions” lets you pick historical snapshots for the map without changing primary library versions.</p><p><b>Direct jumps with code &amp; PDF highlighting.</b> Click “Open” on any result to jump straight to the matching code line, filtered table, or literal hit highlighted on the PDF schematic page, with back/forward trace history.</p><p><b>Read-only MCP <code>trace_signal</code> tool.</b> Compatible AI clients can query cross-system signal traces against a verified local index snapshot.</p><div class="row dialog-actions"><a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">View v0.6.2 on GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a><a class="action" href="#current">Jump to milestone <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a></div>',
     };
 
     const RU_CACHE = {

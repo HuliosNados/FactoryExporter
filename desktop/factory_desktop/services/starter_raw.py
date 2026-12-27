@@ -837,6 +837,24 @@ def _normalize_bico_row(raw: dict) -> dict:
     }
 
 
+def _load_bico_table(ctx: dict) -> dict[tuple[str, str], list[dict]]:
+    """Fast path: read and index only verified ``BICO_LINKS.csv`` (skips 100k-row ``DRIVE_PARAMS.csv``)."""
+    sigs = (_member_signature(ctx, 'BICO_LINKS.csv'),)
+    key = ('_starter_bico_only', ctx['library_root'], ctx['version_id'], ctx['receipt_sha256'], sigs)
+
+    def build():
+        bico_by_do: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        ref_b = ctx['members'].get('BICO_LINKS.csv')
+        if ref_b is not None:
+            _, rows = _read_verified_csv(ref_b)
+            for raw in rows:
+                norm = _normalize_bico_row(raw)
+                bico_by_do[(norm['device'], norm['do'])].append(norm)
+        return dict(bico_by_do)
+
+    return _cached(key, build)
+
+
 def _load_indexed_tables(ctx: dict) -> dict:
     """Read and index verified CSV/JSON tables once per version, cached by file signature."""
     sigs = (
@@ -1235,6 +1253,12 @@ def load_starter_component(workspace, pack, version, projects, spec, library_roo
                 'rows': rows,
             }
         }
+
+    if kind == 'starter_do_bico':
+        sigs = (_member_signature(ctx, 'BICO_LINKS.csv'),)
+        key = ('starter_view_bico', ctx['library_root'], ctx['version_id'], ctx['receipt_sha256'],
+               tuple(sorted((k, v) for k, v in spec.items() if k != 'project_pack_id')), sigs)
+        return _cached(key, lambda: _build_starter_view(ctx, {'bico_by_do': _load_bico_table(ctx)}, spec))
 
     signatures = tuple(_member_signature(ctx, member) for member in
                        ('DRIVE_PARAMS.csv', 'BICO_LINKS.csv', 'TOPOLOGY.json'))

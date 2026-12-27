@@ -65,7 +65,9 @@ SERVER_INSTRUCTIONS = (
     'Use browse_index for STARTER CSV/JSON/XML members such as DRIVE_PARAMS.csv, '
     'BICO_LINKS.csv, TOPOLOGY.json, and STARTER_SUMMARY.json. Then '
     'call get_index_object (with grep or bounded character slices for large files) '
-    'to inspect exact verified content. Always cite exact provenance '
+    'to inspect exact verified content, or call trace_signal to follow a signal across '
+    'PDF schematics, hardware I/O, PLC symbols/blocks, HMI tags/screens/alarms/scripts, '
+    'and SINAMICS drives with confirmed links separated from name-only matches. Always cite exact provenance '
     '(project/system, object_id, version_id/revision_id, or PDF page_number) and '
     'separate confirmed source facts from engineering hypotheses.'
 )
@@ -387,6 +389,7 @@ class FactoryExporterService:
 
     def __init__(self, resolver: LibraryResolver) -> None:
         self.resolver = resolver
+        self._signal_snapshot = {}
 
     def _resolve_index_manifest(
         self,
@@ -1106,6 +1109,50 @@ class FactoryExporterService:
             ],
         }
 
+    def trace_signal(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Trace a signal across PDF, HW, PLC, HMI, and Drives using a verified index snapshot."""
+        from coordinator.signal_trace import build_signal_graph_from_index
+
+        query = _optional_str(arguments.get('query'), 'query')
+        index_id = _optional_str(arguments.get('index_id'), 'index_id')
+        system_id = _optional_str(arguments.get('system_id'), 'system_id')
+        project_pack_id = _optional_str(arguments.get('project_pack_id'), 'project_pack_id')
+        if system_id and project_pack_id:
+            raise ValueError('INVALID_PARAM: pass at most one of system_id or project_pack_id')
+        limit = arguments.get('limit', 40)
+        if type(limit) is not int or not (1 <= limit <= 200):
+            raise ValueError('INVALID_PARAM:limit must be an integer between 1 and 200')
+
+        catalog, _ = self.resolver.get_catalog()
+        graph = build_signal_graph_from_index(
+            catalog,
+            index_id=index_id,
+            system_id=system_id,
+            project_pack_id=project_pack_id,
+            snapshot_cache=self._signal_snapshot,
+        )
+        if not query:
+            signals = graph.catalog_signals()
+            return {
+                'schema': 'factory-signal-directory-v1',
+                'index_id': graph.index_id,
+                'scope_label': graph.scope_label,
+                'signal_count': len(signals),
+                'signals': signals[:limit],
+                'truncated': len(signals) > limit,
+                'coverage_notes': graph.coverage_notes,
+            }
+        scope_key = _optional_str(arguments.get('scope_key'), 'scope_key') or ''
+        result = graph.trace(query, scope_key=scope_key)
+        result['truncated'] = any(len(result.get(k, [])) > limit for k in ('confirmed', 'name_matches', 'candidates'))
+        if 'candidates' in result:
+            result['candidates'] = result['candidates'][:limit]
+        result['index_id'] = graph.index_id
+        result['scope_label'] = graph.scope_label
+        result['confirmed'] = result['confirmed'][:limit]
+        result['name_matches'] = result['name_matches'][:limit]
+        return result
+
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -1378,6 +1425,49 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
         'annotations': _READ_ONLY_ANNOTATIONS,
     },
+    {
+        'name': 'trace_signal',
+        'description': (
+            'Cross-system read-only signal tracing across PDF schematics, hardware I/O, '
+            'PLC symbols & logic blocks, HMI tags/screens/alarms/VBScripts, and SINAMICS '
+            'STARTER drives over a verified Search Index snapshot. Separates CONFIRMED '
+            'address/structural links from NAME_MATCH candidates. Omit query to list top '
+            'multi-domain signals in the scope.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'scope_key': {
+                    'type': 'string',
+                    'description': 'Use a scope_key returned by candidates or signals to select exactly one source.',
+                },
+            'query': {
+                    'type': 'string',
+                    'description': 'Signal address (e.g. I0.0, Q1.0, DB10.DBW0, PQW256), symbol, HMI tag, drive parameter (p840, p1120), or EPLAN tag. Omit to list top cross-domain signals.',
+                },
+                'index_id': {
+                    'type': 'string',
+                    'description': 'Optional index snapshot UUID; defaults to the active snapshot.',
+                },
+                'system_id': {
+                    'type': 'string',
+                    'description': 'Optional System Pack UUID to scope tracing to one system.',
+                },
+                'project_pack_id': {
+                    'type': 'string',
+                    'description': 'Optional Project Pack UUID to scope tracing to one project.',
+                },
+                'limit': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 200,
+                    'description': 'Maximum items per section (default 40).',
+                },
+            },
+            'additionalProperties': False,
+        },
+        'annotations': _READ_ONLY_ANNOTATIONS,
+    },
 ]
 
 
@@ -1394,6 +1484,7 @@ class McpStdioServer:
             'get_index_object': service.get_index_object,
             'find_siemens_objects': service.find_siemens_objects,
             'get_document_pages': service.get_document_pages,
+            'trace_signal': service.trace_signal,
         }
 
     def handle_message(self, message: dict[str, Any]) -> dict[str, Any] | None:

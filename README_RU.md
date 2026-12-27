@@ -10,7 +10,7 @@
 
 **[🇬🇧 English (README.md)](README.md)** | **🇷🇺 Русский**
 
-[![Версия](https://img.shields.io/badge/версия-v0.6.1-007f73?style=flat-square)](docs/STATUS.md)
+[![Версия](https://img.shields.io/badge/версия-v0.6.2-007f73?style=flat-square)](docs/STATUS.md)
 [![Языки](https://img.shields.io/badge/языки%20UI-RU%20%7C%20EN%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#языки-интерфейса)
 [![Платформа](https://img.shields.io/badge/платформа-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#быстрый-старт)
 [![Лицензия: MIT](https://img.shields.io/badge/лицензия-MIT-007f73?style=flat-square)](LICENSE)
@@ -107,7 +107,7 @@
 ## Быстрый старт
 
 ### Вариант 1: Готовая сборка Portable ZIP (без установки Python)
-1. Скачайте `FactoryExporter-v0.6.1-win64-portable.zip` со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Скачайте `FactoryExporter-v0.6.2-win64-portable.zip` (или актуальную портативную сборку) со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Распакуйте в любую папку с правами записи (например, `D:\Tools\FactoryExporter`).
 3. Запустите `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 
@@ -143,6 +143,8 @@ cd FactoryExporter
 - **Локальный поисковый индекс (SQLite FTS5):** выбираете конкретные версии RAW и редакции PDF — и мгновенно ищете любой сигнал, параметр (`p1120`), аварию или обозначение на схеме с переходом к исходному объекту.
 - **AI Knowledge Pack:** выгрузка чистых Markdown-файлов (по разделам `01_ЖЕЛЕЗО_ПРИВОДА_СЕТЬ.md`, `03_ЛОГИКА_ПЛК.md`, `05b_ПРИВОДА_STARTER.md`, `07_HMI_ЭКРАНЫ_И_СКРИПТЫ.md` или одним файлом) с контролем квот и отчётом о покрытии. Вы сами решаете, куда и что передавать.
 - **Read-only MCP-сервер:** подключение совместимых ИИ-клиентов к локальному проверенному снимку индекса (`coordinator/mcp_server.py`) со ссылками на источники и без операций записи в библиотеку.
+
+- **Сквозная навигация по сигналу (v0.6.2):** откройте в System Pack вкладку **«Сквозная навигация»** (или нажмите **«Сигналы»** в Project Pack / **«Проследить сигнал»** в просмотре RAW) и введите адрес, символ, тег HMI или параметр привода, например `I0.0`, `DB120.DBX1.0` или `p840`. Прослеживайте связи между PDF-схемами, аппаратурой, логикой ПЛК, HMI и приводами с диагностикой покрытия, подсветкой совпадений в PDF и отдельным блоком совпадений по имени. Кнопка **«Версии RAW»** позволяет выбирать сохранённые версии для карты без изменения основных версий в библиотеке. В MCP доступен инструмент `trace_signal` по проверенному снимку индекса ([подробнее](docs/UI_CHANGELOG.md)).
 
 ---
 

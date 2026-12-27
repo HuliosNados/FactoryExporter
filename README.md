@@ -10,7 +10,7 @@ Export **STEP 7 Classic**, **TIA Portal**, **Siemens STARTER (SINAMICS)**, and *
 
 **🇬🇧 English** | **[🇷🇺 Русский (README_RU.md)](README_RU.md)**
 
-[![Version](https://img.shields.io/badge/version-v0.6.1-007f73?style=flat-square)](docs/STATUS.md)
+[![Version](https://img.shields.io/badge/version-v0.6.2-007f73?style=flat-square)](docs/STATUS.md)
 [![Languages](https://img.shields.io/badge/UI%20languages-EN%20%7C%20RU%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#interface-languages)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-007f73?style=flat-square)](LICENSE)
@@ -107,7 +107,7 @@ Translations live in plain UTF-8 JSON catalogs under [`desktop/factory_desktop/l
 ## Quick Start
 
 ### Option 1: Portable Windows Build (No Python Required)
-1. Download `FactoryExporter-v0.6.1-win64-portable.zip` from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Download `FactoryExporter-v0.6.2-win64-portable.zip` (or the latest portable build) from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Extract to any writable folder (e.g. `D:\Tools\FactoryExporter`).
 3. Run `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 
@@ -143,6 +143,8 @@ This repository includes a tiny (`~34 KB`), 100% synthetic demo archive: [`sampl
 - **Local Search Index (SQLite FTS5):** Select exact RAW versions and PDF revisions to index offline. Search any tag, symbol, parameter (`p1120`), alarm, or schematic reference and jump straight to the source object.
 - **AI Knowledge Pack:** Export a clean, quota-checked Markdown bundle (split by sections like `01_HARDWARE_DRIVES`, `03_PLC_LOGIC`, `05b_STARTER_DRIVES`, `07_HMI_SCREENS_SCRIPTS` — or a single compact file) ready to upload into your preferred AI chat. You control what leaves your machine.
 - **Read-Only MCP Server:** Connect compatible AI clients directly to an active local index snapshot via Model Context Protocol (`coordinator/mcp_server.py`) with strict source attribution and zero write access to your library.
+
+- **Cross-System Signal Trace (v0.6.2):** Open the **Signal Trace** tab in a System Pack (or click **Signals** in a Project Pack / **Trace signal** inside RAW preview) and enter an address, symbol, HMI tag, or drive parameter such as `I0.0`, `DB120.DBX1.0`, or `p840`. Follow verified links across PDF schematics, hardware, PLC logic, HMI objects, and SINAMICS drives with data-coverage diagnostics, literal PDF hit highlighting, and separate manual review for name-only matches. Use **RAW versions** to pick snapshots for the trace view without altering primary library versions. MCP clients can invoke `trace_signal` against a verified index snapshot.
 
 ---
 

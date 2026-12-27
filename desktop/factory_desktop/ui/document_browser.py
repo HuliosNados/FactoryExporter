@@ -652,7 +652,7 @@ class DocumentBrowser(QWidget):
         try:self.tasks.start(work,ready,failed)
         except BaseException:finished();raise
 
-    def refresh(self,project_id=None,*,system_id=None,owner_name=None,open_revision_id=None,page_index=0):
+    def refresh(self,project_id=None,*,system_id=None,owner_name=None,open_revision_id=None,page_index=0,highlight=''):
         if project_id is not None and system_id is not None:raise ValueError('Выберите один контекст документа: проект или система.')
         if (project_id,system_id)!=(self.project_id,self.system_id):self.clear_context()
         if project_id is None and system_id is None and self.library_mode.currentIndex()==0:
@@ -728,7 +728,7 @@ class DocumentBrowser(QWidget):
                     for child_index in range(parent.childCount()):
                         item=parent.child(child_index)
                         if item.data(0,Qt.ItemDataRole.UserRole).get('revision_id')==open_revision_id:
-                            self.tree.setCurrentItem(item);self.open_item(item,page_index=page_index);return
+                            self.tree.setCurrentItem(item);self.open_item(item,page_index=page_index,highlight=highlight,exact_page=True);return
                 self.message.setText('Выбранная редакция недоступна в этом списке. Переключите режим на всю библиотеку.')
             if not rows:self.message.setText('Документы ещё не добавлены. Выберите библиотеку и добавьте PDF.')
             elif not self._revision:self.message.setText(f'Документов: {len(rows)}. Откройте редакцию для просмотра. OCR запускается только вручную.')
@@ -740,7 +740,7 @@ class DocumentBrowser(QWidget):
         item=self._selected_item()
         return item.data(0,Qt.ItemDataRole.UserRole) if item else None
 
-    def open_item(self,item,column=0,*,page_index=0):
+    def open_item(self,item,column=0,*,page_index=0,highlight='',exact_page=False):
         if item is None:return
         value=item.data(0,Qt.ItemDataRole.UserRole)
         if not value.get('revision_id'):
@@ -753,13 +753,13 @@ class DocumentBrowser(QWidget):
         self._remember_view_state()
         self.thumbnails.clear_document()
         self._revision=value['revision_id'];self._document=value['document_id'];self._rotation=0
-        saved=self._viewer_state.get((self.project_id,self.system_id,self._revision)) if page_index==0 else None
+        saved=self._viewer_state.get((self.project_id,self.system_id,self._revision)) if page_index==0 and not exact_page else None
         if saved:
             page_index=saved['page'];self._rotation=saved['rotation']
             self.zoom.blockSignals(True);self.zoom.setValue(saved['zoom']);self.zoom.blockSignals(False)
         self.tree.setCurrentItem(item);self.document_title.setText(value['source_name']);self.document_title.setToolTip(value['source_name'])
         self._page_geometry=None;self._fit_mode=saved['fit'] if saved else 'window';self._select_fit_mode(self._fit_mode)
-        self._search_hit=None;self._show_view('viewer');self.search_scope.setCurrentIndex(0)
+        self._search_hit=dict(query=highlight,page_index=page_index) if highlight else None;self._show_view('viewer');self.search_scope.setCurrentIndex(0)
         if self._sidebar.isHidden() and self._thumbnail_preference:
             self._set_sidebar(self.thumbnails)
         self._update_viewer_revisions();self._update_ocr_status()
@@ -777,7 +777,18 @@ class DocumentBrowser(QWidget):
             value=render_page(docs.resolve_revision(revision),page,scale=scale,rotation=rotation,
                               fit_mode=fit_mode,viewport=viewport if fit_mode else None)
             effective_scale=value.get('render_scale',scale)
-            rectangles=docs.highlight_rectangles(hit,scale=effective_scale,rotation=rotation) if hit and hit['page_index']==page else []
+            target = hit if hit and hit['page_index']==page else None
+            if target and 'query' in target and 'revision_id' not in target:
+                # A trace jump knows the page. Avoid searching the entire PDF.
+                from coordinator.pdf_engine import search_pages, PdfError
+                try:
+                    rev = docs.get_revision(revision)
+                    result = next(iter(search_pages(docs.resolve_revision(revision), target['query'], page_index=page)))
+                    target = dict(result['hit'], revision_id=revision, document_id=rev['document_id'],
+                                  source_sha256=rev['sha256'], source='EMBEDDED_TEXT', page_index=page) if result['hit'] else None
+                except (PdfError, StopIteration, ValueError, OSError):
+                    target = None
+            rectangles=docs.highlight_rectangles(target,scale=effective_scale,rotation=rotation) if target else []
             value['highlights']=rectangles;return value
         def ready(value):
             if generation!=self._request or revision!=self._revision or scope!=self._scope():return
@@ -788,6 +799,9 @@ class DocumentBrowser(QWidget):
                 for left,top,right,bottom in value['highlights']:painter.drawRect(QRectF(left,top,right-left,bottom-top))
                 painter.end()
             self.image.setPixmap(QPixmap.fromImage(image));self.image.resize(image.size())
+            if value.get('highlights') and hit and 'query' in hit:
+                x,y,_,_=value['highlights'][0]
+                self.scroll.ensureVisible(int(x),int(y),60,60)
             effective=value.get('render_scale',scale)
             self._page_geometry=value.get('page_size')
             if not self._page_geometry:

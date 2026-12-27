@@ -62,7 +62,7 @@ def extract_pages(path,pages=None):
         return result
 
 
-def search_pages(path,query,*,cancel=None):
+def search_pages(path,query,*,cancel=None,page_index=None):
     """Yield detached page-search facts without locking out the PDF viewer.
 
     A native document stays local to this generator; every native access,
@@ -79,7 +79,7 @@ def search_pages(path,query,*,cancel=None):
         with PDFIUM_LOCK:
             document=pypdfium2.PdfDocument(str(path));total=len(document)
             if total<1:raise PdfError('PDF_HAS_NO_READABLE_PAGES')
-        for index in range(total):
+        for index in (range(total) if page_index is None else (page_index,)):
             if cancel and cancel():raise InterruptedError('PDF_SEARCH_CANCELLED')
             with PDFIUM_LOCK:
                 page=document[index]

@@ -427,6 +427,7 @@ class McpServerTests(unittest.TestCase):
             'get_index_object',
             'find_siemens_objects',
             'get_document_pages',
+            'trace_signal',
         })
 
         # Missing object returns tool error rather than crashing the server.

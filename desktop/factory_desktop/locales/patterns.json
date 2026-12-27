@@ -2824,5 +2824,40 @@
     "de": "Project Packs zusammengeführt: „{0}“ → „{1}“ (verschobene RAW-Versionen: {2}). RAW-Dateien auf dem Datenträger wurden beibehalten.",
     "zh": "已合并 Project Pack：「{0}」→「{1}」（已迁移 RAW 版本：{2}）。磁盘上的 RAW 文件已保留。",
     "es": "Project Packs combinados: «{0}» → «{1}» (versiones RAW movidas: {2}). Los archivos RAW en disco se conservaron."
+  },
+  {
+    "regex": "^Подтверждённых связей: (\\d+)$",
+    "en": "Confirmed links: {0}",
+    "de": "Bestätigte Verbindungen: {0}",
+    "zh": "已确认关联：{0}",
+    "es": "Vínculos confirmados: {0}"
+  },
+  {
+    "regex": "^Совпадений по имени: (\\d+)$",
+    "en": "Name matches: {0}",
+    "de": "Namensabgleiche: {0}",
+    "zh": "按名称匹配：{0}",
+    "es": "Coincidencias por nombre: {0}"
+  },
+  {
+    "regex": "^Показать\\ ещё\\ \\(([^\\n]+?)\\)…$",
+    "en": "Show more ({0})…",
+    "de": "Mehr anzeigen ({0})…",
+    "zh": "显示更多 ({0})…",
+    "es": "Mostrar más ({0})…"
+  },
+  {
+    "regex": "^Переход\\ к\\ первоисточнику:\\ ([^\\n]+?)$",
+    "en": "Jumped to source: {0}",
+    "de": "Sprung zur Quelle: {0}",
+    "zh": "已跳转到源文件：{0}",
+    "es": "Salto al origen: {0}"
+  },
+  {
+    "regex": "^ПЛК\\ ↔\\ Привод\\ ·\\ (.+?)$",
+    "en": "PLC ↔ Drive · {0}",
+    "de": "SPS ↔ Antrieb · {0}",
+    "zh": "PLC ↔ 驱动器 · {0}",
+    "es": "PLC ↔ Accionamiento · {0}"
   }
 ]
