@@ -14,7 +14,7 @@
 [![Языки](https://img.shields.io/badge/языки%20UI-RU%20%7C%20EN%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#языки-интерфейса)
 [![Платформа](https://img.shields.io/badge/платформа-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#быстрый-старт)
 [![Лицензия: MIT](https://img.shields.io/badge/лицензия-MIT-007f73?style=flat-square)](LICENSE)
-[![Интерактивное демо](https://img.shields.io/badge/Интерактивное%20демо%20и%20карта-GitHub%20Pages-0b5a8a?style=flat-square)](https://huliosnados.github.io/FactoryExporter/?lang=ru)
+[![Интерактивное демо](https://img.shields.io/badge/Интерактивное%20демо%20и%20карта-GitHub%20Pages-0b5a8a?style=flat-square)](https://huliosnados.github.io/FactoryExporter/)
 
 </div>
 
@@ -31,7 +31,7 @@
 1. Один раз выгружаете проект на инженерном ПК (строго **офлайн и read-only** — без подключения к рабочему ПЛК и без изменения исходников).
 2. Переносите проверенный пакет (**Project Pack / System Pack** или переносимый ZIP) на **любой ноутбук с Windows** — софт Siemens для просмотра, сравнения, поиска и работы с ИИ больше не нужен.
 
-> **Интерактивная презентация и дорожная карта:** откройте **[живое демо в браузере (RU / EN на GitHub Pages)](https://huliosnados.github.io/FactoryExporter/?lang=ru)** или локальный файл [`docs/index.html`](docs/index.html) — работает полностью автономно без интернета.
+> **Интерактивная презентация и дорожная карта:** откройте **[живое демо в браузере (RU / EN на GitHub Pages)](https://huliosnados.github.io/FactoryExporter/)** или локальный файл [`docs/index.html`](docs/index.html) — работает полностью автономно без интернета.
 
 ---
 
@@ -180,7 +180,7 @@ cd FactoryExporter
 ## Документация
 
 - [English README (`README.md`)](README.md)
-- [Интерактивная презентация и дорожная карта (`docs/index.html`)](docs/index.html) · [Открыть на GitHub Pages (RU / EN)](https://huliosnados.github.io/FactoryExporter/?lang=ru)
+- [Интерактивная презентация и дорожная карта (`docs/index.html`)](docs/index.html) · [Открыть на GitHub Pages (RU / EN)](https://huliosnados.github.io/FactoryExporter/)
 - [Переносимость и настройка сред (`docs/PORTABILITY_RU.md`)](docs/PORTABILITY_RU.md)
 - [Техническое руководство WinCC flexible 2008 (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Архитектура (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)

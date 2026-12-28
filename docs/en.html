@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f2035">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+
+  <meta name="description" content="Factory Exporter (FactoryExporter) — offline read-only Siemens PLC, HMI &amp; drive library for STEP 7 Classic (.s7p), TIA Portal (.ap13-.ap18), SINAMICS STARTER &amp; WinCC flexible 2008 (.hmi). View STL/LAD/FBD, drive passports, HMI screens, signal trace &amp; PDFs without Siemens installed.">
+  <title>Factory Exporter (FactoryExporter) — Offline Siemens STEP 7, TIA Portal, SINAMICS &amp; WinCC Library</title>
+  <link rel="canonical" href="https://huliosnados.github.io/FactoryExporter/en.html">
+  <link rel="alternate" hreflang="x-default" href="https://huliosnados.github.io/FactoryExporter/">
+  <link rel="alternate" hreflang="en" href="https://huliosnados.github.io/FactoryExporter/en.html">
+  <link rel="alternate" hreflang="ru" href="https://huliosnados.github.io/FactoryExporter/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Factory Exporter">
+  <meta property="og:url" content="https://huliosnados.github.io/FactoryExporter/en.html">
+  <meta property="og:title" content="Factory Exporter (FactoryExporter) — Offline Siemens STEP 7, TIA Portal, SINAMICS &amp; WinCC Library">
+  <meta property="og:description" content="Factory Exporter (FactoryExporter) — offline read-only Siemens PLC, HMI &amp; drive library for STEP 7 Classic (.s7p), TIA Portal (.ap13-.ap18), SINAMICS STARTER &amp; WinCC flexible 2008 (.hmi). View STL/LAD/FBD, drive passports, HMI screens, signal trace &amp; PDFs without Siemens installed.">
+  <meta property="og:image" content="https://huliosnados.github.io/FactoryExporter/screenshots/social_preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Factory Exporter offline Siemens STEP 7 LAD/FBD viewer and SINAMICS G120C drive passport">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Factory Exporter (FactoryExporter) — Offline Siemens STEP 7, TIA Portal, SINAMICS &amp; WinCC Library">
+  <meta name="twitter:description" content="Factory Exporter (FactoryExporter) — offline read-only Siemens PLC, HMI &amp; drive library for STEP 7 Classic (.s7p), TIA Portal (.ap13-.ap18), SINAMICS STARTER &amp; WinCC flexible 2008 (.hmi). View STL/LAD/FBD, drive passports, HMI screens, signal trace &amp; PDFs without Siemens installed.">
+  <meta name="twitter:image" content="https://huliosnados.github.io/FactoryExporter/screenshots/social_preview.png">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Factory Exporter",
+      "alternateName": [
+        "FactoryExporter",
+        "Factory Exporter for Siemens"
+      ],
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Industrial Automation & PLC Engineering",
+      "operatingSystem": "Windows 10, Windows 11 (x64)",
+      "softwareVersion": "0.6.2",
+      "datePublished": "2026-12-26",
+      "dateModified": "2026-12-28",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "inLanguage": [
+        "en",
+        "ru",
+        "de",
+        "zh-Hans",
+        "es"
+      ],
+      "url": "https://huliosnados.github.io/FactoryExporter/en.html",
+      "downloadUrl": "https://github.com/HuliosNados/FactoryExporter/releases",
+      "codeRepository": "https://github.com/HuliosNados/FactoryExporter",
+      "sameAs": [
+        "https://github.com/HuliosNados/FactoryExporter"
+      ],
+      "description": "Offline read-only Siemens PLC, HMI, and drive engineering library for STEP 7 Classic (.s7p), TIA Portal (.ap13-.ap18), Siemens STARTER (SINAMICS), and WinCC flexible 2008 (.hmi). View STL/LAD/FBD diagrams, drive passports, HMI screens, PDF schematics, semantic diffs, cross-system signal traces, and AI/MCP context on Windows without Siemens software installed.",
+      "screenshot": [
+        "https://huliosnados.github.io/FactoryExporter/screenshots/social_preview.png",
+        "https://huliosnados.github.io/FactoryExporter/screenshots/en/01_lad_fbd_viewer.png",
+        "https://huliosnados.github.io/FactoryExporter/screenshots/en/02_starter_drive_passport.png",
+        "https://huliosnados.github.io/FactoryExporter/screenshots/en/03_winccflex_hmi_screen.png"
+      ],
+      "featureList": [
+        "Offline STEP 7 Classic (.s7p) STL/LAD/FBD diagram viewer, symbol tables & HW Config",
+        "TIA Portal (V13-V18) Compact & Full read-only export with HMI VBScript viewer",
+        "Siemens STARTER (SINAMICS G120/S120) 1-screen drive passports, BICO links & semantic diff",
+        "WinCC flexible 2008 (.hmi and integrated HmiEs) extraction without launching WinCC flexible",
+        "Cross-system Signal Trace across PDF schematics, HW, PLC logic, HMI & drives",
+        "Local SQLite FTS5 Search Index, AI Knowledge Pack Markdown export & read-only MCP server"
+      ],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="presentation.css">
+</head>
+<body>
+  <!-- Векторный знак соответствует desktop/factory_desktop/ui/assets/factory_exporter_v04.svg.
+       Встроенные символы позволяют переносить HTML без папки с ресурсами. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="brand" viewBox="0 0 48 48">
+        <rect width="48" height="48" rx="9" fill="#172342"></rect>
+        <path d="M12 12h17M12 19h13M12 26h10" stroke="#9fe8df" stroke-width="3.1" stroke-linecap="square"></path>
+        <path d="M12 36h25M30 29l7 7-7 7" stroke="#00e6dc" stroke-width="3.5" fill="none"></path>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"></path></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"></path></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"></path></symbol>
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"></path></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"></path></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.9a1.5 1.5 0 0 1 2.26-1.3l12 7.1a1.5 1.5 0 0 1 0 2.6l-12 7.1A1.5 1.5 0 0 1 6 19.1Z" fill="currentColor" stroke="none"></path></symbol>
+      <symbol id="windows" viewBox="0 0 24 24"><path d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z" fill="currentColor" stroke="none"></path></symbol>
+      <symbol id="classic" viewBox="0 0 52 52">
+        <path d="M3 16h4m38 0h4M3 35h4m38 0h4"></path>
+        <rect x="7" y="9" width="38" height="33" rx="2"></rect>
+        <path d="M21 9v33m8-33v33m8-33v33M11 33h6m-6 4h6M25 25v12m8-12v12m8-12v12"></path>
+        <path d="M11 14h6m8 0v2m8-2v2m8-2v2M11 20h3m-3 4h3" stroke="#009886" stroke-width="2.4"></path>
+      </symbol>
+      <symbol id="tia" viewBox="0 0 52 52">
+        <rect x="3" y="8" width="46" height="31" rx="3"></rect>
+        <path d="M4 33h44M21 39l-2 6m12-6 2 6m-19 0h24"></path>
+        <path d="M11 15v12m0-6h10m-5-4v8m5-8v8m0-4h8m10 0h3m0-6v12" stroke="#009886" stroke-width="2.1"></path>
+        <circle cx="34" cy="21" r="4.5" stroke="#009886" stroke-width="2.1"></circle>
+      </symbol>
+      <symbol id="starter" viewBox="0 0 52 52">
+        <path d="M10 10h25v35H10zM10 10l7-5h25v35l-7 5m0-35 7-5M15 37v4m5-4v4m5-4v4m5-4v4m9-26v13"></path>
+        <path d="M15 15h15v8H15zM16 28h1m5 0h1m5 0h1m-13 4h1m5 0h1" stroke="#009886" stroke-width="2"></path>
+      </symbol>
+      <symbol id="winccflex-icon" viewBox="0 0 52 52">
+        <rect x="4" y="8" width="44" height="36" rx="3"></rect>
+        <rect x="9" y="13" width="34" height="21" rx="1.5"></rect>
+        <path d="M12 39h5m6 0h6m6 0h5"></path>
+        <path d="M13 27l6-7 6 5 6-8 7 6" stroke="#009886" stroke-width="2.1"></path>
+        <circle cx="19" cy="20" r="1.5" fill="#009886" stroke="none"></circle>
+        <circle cx="31" cy="17" r="1.5" fill="#009886" stroke="none"></circle>
+      </symbol>
+      <symbol id="folder" viewBox="0 0 24 24"><path d="M2 18V6a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v2M2 18l2.5-7H23l-2.5 7.5A2 2 0 0 1 18.6 20H4a2 2 0 0 1-2-2Z"></path></symbol>
+      <symbol id="jobs" viewBox="0 0 24 24"><path d="M10 5h11m-11 7h11m-11 7h11M2 5l1.5 1.5L6 3.8M2 12l1.5 1.5L6 10.8M2 19h4"></path></symbol>
+      <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v4"></path></symbol>
+      <symbol id="books" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM7 4h5v16H7zM14 5l4-1 4 15-4 1zM3 8h4m0 8h5"></path></symbol>
+      <symbol id="tree" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"></rect><rect x="2" y="16" width="6" height="6" rx="1"></rect><rect x="16" y="16" width="6" height="6" rx="1"></rect><path d="M12 8v4m-7 4v-4h14v4"></path></symbol>
+      <symbol id="compare" viewBox="0 0 24 24"><path d="M4 3v12a4 4 0 0 0 4 4h4m-4-4 4 4-4 4M20 21V9a4 4 0 0 0-4-4h-4m4-4-4 4 4 4"></path></symbol>
+      <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"></circle><path d="m16 16 5 5"></path></symbol>
+      <symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h5"></path></symbol>
+      <symbol id="chat" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"></path></symbol>
+      <symbol id="hmi" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="2"></rect><path d="M9 21h6m-3-3v3M5 11h3l2-4 3 7 2-4h4"></path></symbol>
+      <symbol id="git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="5" r="2.5"></circle><path d="M6 7.5v9M18 7.5V9a3 3 0 0 1-3 3H9a3 3 0 0 0-3 3"></path></symbol>
+      <symbol id="versions" viewBox="0 0 24 24"><ellipse cx="11" cy="5.5" rx="8" ry="3"></ellipse><path d="M3 5.5v13c0 1.6 3.6 3 8 3m8-16V9M3 12c0 1.6 3.6 3 8 3"></path><circle cx="17.5" cy="17" r="4.5"></circle><path d="M17.5 14.5V17l1.5 1"></path></symbol>
+      <symbol id="meter" viewBox="0 0 24 24"><path d="M4 19a10 10 0 1 1 16 0ZM6 13H4m16 0h-2M12 5v2m-5 1L5.8 6.8M13 14l4-6"></path><circle cx="12" cy="15.5" r="1.7"></circle></symbol>
+      <symbol id="settings" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10"></path><circle cx="8.5" cy="6" r="2.2"></circle><circle cx="15.5" cy="12" r="2.2"></circle><circle cx="8.5" cy="18" r="2.2"></circle></symbol>
+      <symbol id="route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2.5"></circle><circle cx="19" cy="19" r="2.5"></circle><path d="M7.5 5h9a3.5 3.5 0 0 1 0 7h-9a3.5 3.5 0 0 0 0 7h9"></path></symbol>
+      <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"></path></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip" href="#overview">Skip to content</a>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"></use></svg>Factory Exporter</a>
+      <nav id="navigation" aria-label="Presentation sections">
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#workflow">How it works</a>
+        <a href="#demo">Features</a>
+        <a href="#roadmap">Roadmap</a>
+      </nav>
+      <div class="mast-tools">
+        <div class="lang-switch" role="group" aria-label="Page language">
+          <a href="en.html" hreflang="en" lang="en" aria-current="page">EN</a>
+          <a href="./" hreflang="ru" lang="ru">RU</a>
+        </div>
+        <button type="button" class="action news" data-dialog="latest" aria-haspopup="dialog"><span>What’s new</span> <svg class="icon" aria-hidden="true"><use href="#out"></use></svg></button>
+      </div>
+      <button type="button" class="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section id="overview" aria-labelledby="product-name">
+      <div class="hero">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">For Industrial Automation Engineers</p>
+            <h1 id="product-name">Factory <span>Exporter</span></h1>
+            <p class="intro">Export Siemens projects into a unified offline engineering library. Search signals, compare versions, and inspect schematics without Siemens installed.</p>
+            <div class="hero-actions">
+              <a class="action primary" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play"></use></svg><span>Try interactive demo</span></a>
+              <a class="action" href="#workflow"><span>How it works</span> <svg class="icon" aria-hidden="true"><use href="#down"></use></svg></a>
+            </div>
+            <div class="meta">
+              <span><svg class="icon" aria-hidden="true"><use href="#windows"></use></svg>Windows</span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">v0.6.2 · GitHub</a></span>
+              <span>RU · EN · DE · 中文 · ES</span>
+              <time datetime="2026-12-28">December 28, 2026</time>
+            </div>
+          </div>
+          <figure class="hero-art">
+            <!-- Аксонометрия условного ПЛК. Наклон оси рейки −0,36, глубина корпуса
+                 проецируется влево с уклоном 0,59. Грани модулей используют общие оси. -->
+            <svg class="machine" viewBox="0 0 800 590" role="img" aria-labelledby="art-title art-descr">
+              <title id="art-title">From PLC project to verified RAW pack</title>
+              <desc id="art-descr">PLC rack with CPU and I/O modules. Teal data paths lead from the rack to a stack of files representing an offline read-only project export.</desc>
+              <defs>
+                <linearGradient id="top" x2=".85" y2=".75">
+                  <stop stop-color="#657786"></stop><stop offset=".46" stop-color="#9caeb7"></stop><stop offset="1" stop-color="#667986"></stop>
+                </linearGradient>
+                <linearGradient id="case" x1="0" x2=".8" y2="1">
+                  <stop stop-color="#536674"></stop><stop offset=".48" stop-color="#374a59"></stop><stop offset="1" stop-color="#273847"></stop>
+                </linearGradient>
+                <linearGradient id="side" x1="0" x2="1" y2=".25">
+                  <stop stop-color="#374958"></stop><stop offset=".48" stop-color="#273845"></stop><stop offset="1" stop-color="#172637"></stop>
+                </linearGradient>
+                <linearGradient id="metal" x1="0" x2=".12" y2="1">
+                  <stop stop-color="#edf6fa"></stop><stop offset=".06" stop-color="#a3b6c1"></stop><stop offset=".24" stop-color="#c1d0d7"></stop>
+                  <stop offset=".42" stop-color="#f8fafc"></stop><stop offset=".77" stop-color="#a0b0bb"></stop><stop offset=".92" stop-color="#dfe9ef"></stop><stop offset="1" stop-color="#91a2ae"></stop>
+                </linearGradient>
+                <linearGradient id="trim" x1="0" x2="0" y2="1">
+                  <stop stop-color="#8294a0"></stop><stop offset="1" stop-color="#526678"></stop>
+                </linearGradient>
+                <linearGradient id="glass" x1=".1" y1=".1" x2=".9" y2=".9">
+                  <stop stop-color="#9ffce8" stop-opacity=".85"></stop><stop offset=".5" stop-color="#00d7b8" stop-opacity=".67"></stop>
+                  <stop offset="1" stop-color="#00a899" stop-opacity=".86"></stop>
+                </linearGradient>
+                <linearGradient id="rim">
+                  <stop stop-color="#028274"></stop><stop offset=".03" stop-color="#44f2d4"></stop><stop offset=".3" stop-color="#00b6a2"></stop>
+                  <stop offset=".46" stop-color="#00f9d1"></stop><stop offset=".49" stop-color="#029f8c"></stop><stop offset="1" stop-color="#00867d"></stop>
+                </linearGradient>
+                <radialGradient id="halo">
+                  <stop stop-color="#00d7b8" stop-opacity=".3"></stop><stop offset="1" stop-color="#00d7b8" stop-opacity="0"></stop>
+                </radialGradient>
+                <pattern id="slots" width="6" height="62" patternUnits="userSpaceOnUse">
+                  <rect width="4.3" height="59" rx=".8" fill="#192532"></rect>
+                  <path d="M.8 1V58M3 5v50" stroke="#435767" stroke-width=".8"></path>
+                  <path d="M4.6 0v59" stroke="#b0c1c9" stroke-width=".7"></path>
+                </pattern>
+                <pattern id="gills" width="38" height="6" patternUnits="userSpaceOnUse">
+                  <rect width="35" height="4" rx=".7" fill="#0c1a28"></rect>
+                  <path d="M0 4h35" stroke="#4b5e6f" stroke-width=".8"></path>
+                </pattern>
+                <pattern id="ribs" width="5.25" height="10" patternUnits="userSpaceOnUse">
+                  <path d="M2 0v10" stroke="#132231" stroke-width="2.8"></path><path d="M4 0v10" stroke="#718491" stroke-width=".8"></path>
+                </pattern>
+                <pattern id="label" width="21" height="14" patternUnits="userSpaceOnUse">
+                  <path d="M1 1h19m-19 6h19" stroke="#a3b5bf" stroke-width=".8"></path>
+                </pattern>
+                <pattern id="holes" width="32" height="20" patternUnits="userSpaceOnUse">
+                  <rect x="4" y="4" width="22" height="10" rx="5" fill="#8597a5" stroke="#e9f1f5" stroke-width="1.5"></rect>
+                </pattern>
+                <filter id="ambient" x="-60%" y="-90%" width="220%" height="300%"><feGaussianBlur stdDeviation="17"></feGaussianBlur></filter>
+                <filter id="contact" x="-40%" y="-80%" width="180%" height="270%"><feGaussianBlur stdDeviation="5"></feGaussianBlur></filter>
+                <filter id="led-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.5"></feGaussianBlur></filter>
+                <g id="screw">
+                  <circle r="4" fill="#132433" stroke="#5d7180"></circle>
+                  <circle r="2.7" fill="#90a0a9"></circle><path d="M-1.6 1.6 1.6-1.6" stroke="#243445" stroke-width="1.2"></path>
+                </g>
+                <g id="led">
+                  <rect width="5" height="3" rx=".6" fill="#50ffab" filter="url(#led-glow)"></rect>
+                  <rect width="5" height="3" rx=".6" fill="#85ffbb"></rect>
+                </g>
+                <g id="port">
+                  <rect width="31" height="27" rx="1" fill="#049984" stroke="#58bfb5" stroke-width=".7"></rect>
+                  <path d="M4 5h23v14h-6v4H10v-4H4z" fill="#0e1c25" stroke="#81acaf" stroke-width=".8"></path>
+                  <path d="M8 6v4m3-4v4m3-4v4m3-4v4m3-4v4m3-4v4" stroke="#c6ab70" stroke-width="1.4"></path>
+                  <use href="#led" x="23" y="21"></use>
+                </g>
+                <g id="io-top">
+                  <rect width="52" height="103" rx="1.2" fill="url(#top)"></rect>
+                  <rect x="2" y="2" width="48" height="10" rx="1" fill="#516374"></rect>
+                  <rect x="6" y="63" width="39" height="59" transform="translate(0 -45)" fill="url(#slots)"></rect>
+                  <path d="M1 13h50M1 83h50M1 101h50" stroke="#374956"></path>
+                  <path d="M1 14h50M1 84h50M1 1v98" stroke="#c7d9de" stroke-width=".9"></path>
+                  <rect x="8" y="89" width="36" height="7" rx="1" fill="#a5b5bf"></rect>
+                  <path d="M12 92h23" stroke="#657585" stroke-width="2"></path>
+                </g>
+                <g id="io">
+                  <rect width="52" height="217" rx="1.2" fill="url(#case)" stroke="#152534"></rect>
+                  <path d="M1 215V1h50" stroke="#8495a0" fill="none"></path>
+                  <rect x="4" y="5" width="44" height="24" rx="1" fill="#283a49"></rect>
+                  <rect x="7" y="9" width="28" height="3" rx=".5" fill="#0ec3b6"></rect>
+                  <path d="M2 34h48M2 190h48" stroke="#142331" stroke-width="2"></path>
+                  <rect x="4" y="38" width="44" height="148" rx="2" fill="#1e303f" stroke="#667b88" stroke-width=".7"></rect>
+                  <rect x="8" y="44" width="12" height="136" rx="1.5" fill="#101d2a"></rect>
+                  <path d="M14 48v59m0 8v62" stroke="#4f6571" stroke-width="5" stroke-dasharray="3 5"></path>
+                  <rect x="23" y="44" width="21" height="136" rx="1" fill="#ccdadf"></rect>
+                  <path d="M23 45h21v6H23z" fill="#94acb8"></path>
+                  <rect x="23" y="53" width="21" height="121" fill="url(#label)"></rect>
+                  <path d="M23 110h21" stroke="#668195" stroke-width="2"></path>
+                  <path d="M22 179h23V43" fill="none" stroke="#94a7b0" stroke-width="1.3"></path>
+                  <rect x="7" y="196" width="38" height="12" rx="1" fill="url(#ribs)"></rect>
+                  <path d="M2 214h48" stroke="#6b7b85"></path>
+                </g>
+                <!-- Каждая пластина представляет один уровень пакета. Рёбра и лицевая
+                     плоскость разделены, чтобы надпись читалась под тем же углом. -->
+                <g id="sheet">
+                  <path d="M470 408v8q0 4 5 7l122 62q8 4 17 0l136-51q6-2 6-7v-8l-151 52Z" fill="url(#rim)" stroke="#008679"></path>
+                  <path d="M476 404l136-51q8-3 16 1l122 62q11 6 0 10l-136 51q-9 4-17 0l-122-62q-10-6 1-11Z" fill="url(#glass)" stroke="#008c82" stroke-width="1.5"></path>
+                  <path d="M471 411q0 2 5 4l121 62q8 4 17 0l136-51q4-1 5-4" fill="none" stroke="#cafff1" stroke-width="2"></path>
+                  <path d="M486 410l134-51 119 61-134 51Z" fill="none" stroke="#dafff9" stroke-opacity=".55" stroke-width="1.2"></path>
+                  <path d="M626 479l24-9m4-1.5 6-2.25" fill="none" stroke="#91ffe3" stroke-width="2"></path>
+                </g>
+              </defs>
+
+              <!-- Тонкие координатные выноски остаются фоном, у них нет действий. -->
+              <g fill="none" stroke="#8ba9b5" stroke-width="1.2">
+                <path d="M45 50h12m-6-6v12m687-6h12m-6-6v12M45 545h12m-6-6v12m687-6h12m-6-6v12"></path>
+                <path d="M51 211V56m693 0v272M57 50h225M51 479v60m6 6h277" stroke-opacity=".5" stroke-dasharray="2 6"></path>
+              </g>
+              <g fill="none" stroke="#7ea5b0" stroke-dasharray="5 6" stroke-width="1.1" opacity=".55">
+                <path d="m-20 518 798-287M88 568 795 313M-8 332l425 251M298 155 790 445M450 538l353-127"></path>
+              </g>
+              <ellipse cx="573" cy="447" rx="245" ry="180" fill="url(#halo)"></ellipse>
+              <path d="m37 423 468-171 134 75-472 180Z" fill="#192d3e" opacity=".22" filter="url(#ambient)"></path>
+              <path d="m55 422 432-148 111 57-438 155Z" fill="#233e51" opacity=".23" filter="url(#contact)"></path>
+
+              <!-- Линии показывают перенос данных из проекта, без подключения к оборудованию. -->
+              <g class="wire">
+                <path id="w1" d="M254 404v44q0 6 6 10l114 67q8 5 18 1l143-52"></path>
+                <path id="w2" d="M292 395v49q0 5 6 9l88 52q8 5 17 1l123-44"></path>
+                <path id="w3" d="M329 384v50q0 6 7 10l59 35q8 5 18 1l110-40"></path>
+                <path id="w4" d="M389 348v59q0 6 6 10l41 24q8 5 17 1l68-25"></path>
+                <path id="w5" d="M456 319v47q0 6 6 10l45 26"></path>
+                <path d="m315 520 26 15q8 5 18 1l30-11m30-30 30 18q8 5 18 1l56-21M390 385l41 24q6 4 12 2l19-7" stroke-width="1.1"></path>
+                <g fill="#eafffb"><circle cx="314" cy="519" r="4"></circle><circle cx="463" cy="404" r="4"></circle><circle cx="421" cy="495" r="3.2"></circle></g>
+                <g class="current"><use href="#w2"></use><use href="#w4" style="animation-delay:-2s"></use></g>
+              </g>
+              <g transform="translate(153 249)" font-family="Arial, sans-serif">
+                <!-- DIN-рейка за корпусами, перфорация не проходит сквозь модули. -->
+                <g transform="matrix(1 -.36 0 1 0 0)">
+                  <g transform="translate(-141 -26)">
+                    <rect y="4" width="551" height="86" rx="2" fill="#637885"></rect>
+                    <rect width="552" height="86" rx="1" stroke="#889daa" fill="url(#metal)"></rect>
+                    <path d="M0 9h550v11H0zM0 66h550v12H0z" fill="#91a2ae"></path>
+                    <path d="M0 8h550M0 22h550M0 77h550" stroke="#f8ffff" stroke-width="2"></path>
+                    <path d="M0 14h550M0 67h550" stroke="#718491" stroke-width="2"></path>
+                    <rect x="3" y="40" width="545" height="18" transform="translate(0 -6)" fill="url(#holes)"></rect>
+                  </g>
+                  <path d="M-103-98H342L445 0v217H0l-103-98Z" fill="#101e2b"></path>
+                </g>
+                <g transform="matrix(1 .59 0 1 -103 -60.77)">
+                  <rect width="103" height="217" rx="2" fill="url(#side)" stroke="#1b2c39"></rect>
+                  <rect x="8" y="13" width="77" height="186" rx="1" fill="#263643" stroke="#435465"></rect>
+                  <rect x="9" y="14" width="74" height="66" transform="translate(1 3)" fill="url(#gills)"></rect>
+                  <rect x="10" y="132" width="73" height="60" fill="url(#gills)"></rect>
+                  <path d="M5 84h81m-81 42h81M92 1v215m5-214v213" stroke="#0f1f2c" stroke-width="1.8"></path>
+                  <path d="M91 1v215M1 4v207" stroke="#576976"></path>
+                  <rect x="18" y="92" width="47" height="26" rx="1" fill="#687c87"></rect>
+                  <path d="M22 97h38m-38 4h31m-31 4h35m-35 7h20" stroke="#283d4c" stroke-width="1.5"></path>
+                  <use href="#screw" x="77" y="105"></use>
+                </g>
+                <g transform="matrix(1 -.36 -1 -.59 0 0)">
+                  <rect width="445" height="103" fill="#233342"></rect>
+                  <rect width="94" height="103" rx="1" fill="url(#top)"></rect>
+                  <rect x="96" width="132" height="103" rx="1" fill="url(#top)"></rect>
+                  <path d="M1 12h92m4 0h130M1 83h92m4 0h130" stroke="#3f5262" stroke-width="2"></path>
+                  <path d="M1 14h92m4 0h130M1 85h92m4 0h130" stroke="#bac8ce"></path>
+                  <rect x="6" y="63" width="81" height="59" transform="translate(0 -46)" fill="url(#slots)"></rect>
+                  <rect x="102" y="63" width="120" height="59" transform="translate(0 -46)" fill="url(#slots)"></rect>
+                  <path d="M12 5h69m26 0h110" stroke="#50606b" stroke-width="6"></path>
+                  <path d="M11 92h50m46 0h55" stroke="#bfced4" stroke-width="7"></path>
+                  <use href="#screw" x="80" y="93"></use><use href="#screw" x="215" y="93"></use>
+                  <use href="#io-top" x="230"></use><use href="#io-top" x="284"></use>
+                  <use href="#io-top" x="338"></use><use href="#io-top" x="392"></use>
+                </g>
+                <g transform="matrix(1 -.36 0 1 0 0)">
+                  <g>
+                    <rect width="94" height="217" rx="1" fill="url(#case)" stroke="#213240"></rect>
+                    <path d="M1 215V1h92" fill="none" stroke="#90a3b1"></path>
+                    <rect x="5" y="6" width="84" height="23" rx="1" fill="#263a4b"></rect>
+                    <path d="M9 10h38" stroke="#20cbba" stroke-width="3.7"></path>
+                    <text x="9" y="24" font-size="8.5" font-weight="bold" fill="#dee7ee">PS  24 V</text>
+                    <rect x="6" y="36" width="82" height="151" rx="1" fill="url(#case)" stroke="#192b3a"></rect>
+                    <rect x="13" y="43" width="67" height="35" rx="1" fill="#192b3b"></rect>
+                    <use href="#led" x="19" y="50"></use>
+                    <text x="28" y="54" font-size="6.8" fill="#d2e0e6">DC 24 V</text>
+                    <rect x="19" y="61" width="18" height="11" rx="1" fill="#0b1821" stroke="#70828f"></rect>
+                    <rect x="21" y="62" width="8" height="9" rx=".8" fill="url(#metal)"></rect>
+                    <path d="M15 90h62m-62 4h41" stroke="#718491" stroke-width="1.5"></path>
+                    <rect x="57" y="147" width="24" height="29" rx="1" fill="#142331" stroke="#70848d"></rect>
+                    <path d="M62 152h14v11H62z" fill="#4a6170"></path><path d="M65 154h8" stroke="#abbac2"></path>
+                    <rect x="13" y="157" width="30" height="13" rx="1" fill="#8e9da8"></rect>
+                    <path d="M16 161h23m-23 4h15" stroke="#536779" stroke-width="1.4"></path>
+                    <rect x="6" y="195" width="81" height="13" fill="url(#ribs)"></rect>
+                    <path d="M2 214h90" stroke="#77848e"></path>
+                  </g>
+                  <g transform="translate(96)">
+                    <rect width="132" height="217" rx="1" fill="url(#case)" stroke="#102435"></rect>
+                    <path d="M1 215V1h130" stroke="#99aab3" fill="none"></path>
+                    <rect x="5" y="6" width="122" height="23" rx="1" fill="#243647"></rect>
+                    <path d="M10 10h51" stroke="#18c6b8" stroke-width="3.7"></path>
+                    <text x="10" y="24" font-size="9" fill="#e2edf0" font-weight="bold">CPU  315</text>
+                    <text x="121" y="23" font-size="6.5" text-anchor="end" fill="#c4d2d7">PN / DP</text>
+                    <path d="M4 35h124v154H4z" fill="#273949" stroke="#132536"></path>
+                    <rect x="10" y="41" width="40" height="73" rx="1" fill="#122534" stroke="#516774"></rect>
+                    <g font-size="6" fill="#cbdde4">
+                      <text x="25" y="52">SF</text><text x="25" y="63">BF</text><text x="25" y="74">DC5V</text>
+                      <text x="25" y="85">FRCE</text><text x="25" y="96">RUN</text><text x="25" y="107">STOP</text>
+                    </g>
+                    <path d="M15 50h5m-5 11h5m-5 22h5m-5 22h5" stroke="#526571" stroke-width="3"></path>
+                    <use href="#led" x="15" y="70"></use><use href="#led" x="15" y="92"></use>
+                    <rect x="56" y="41" width="66" height="73" rx="1" fill="url(#case)" stroke="#13212d"></rect>
+                    <path d="M63 51h52" stroke="#102332" stroke-width="8"></path>
+                    <path d="M63 55h52" stroke="#82929c" stroke-width="1.2"></path>
+                    <path d="M63 65h33m-33 4h25" stroke="#aab9bf" stroke-width="1"></path>
+                    <rect x="64" y="78" width="19" height="27" rx="2" fill="#101d2b" stroke="#788995"></rect>
+                    <rect x="66" y="80" width="15" height="12" rx="1" fill="url(#metal)"></rect>
+                    <path d="M87 82h20m-20 8h16m-16 8h18" stroke="#c3d0d6" stroke-width="1.8"></path>
+                    <rect x="10" y="121" width="112" height="60" rx="1" fill="#162632" stroke="#627988"></rect>
+                    <path d="M17 130h26m11 0h26m9 0h25" stroke="#7b919b" stroke-width="2"></path>
+                    <use href="#port" x="15" y="139"></use><use href="#port" x="51" y="139"></use>
+                    <path d="M91 141h17l5 4v15l-5 4H91Z" fill="#8ea1ac" stroke="#baced5"></path>
+                    <path d="M95 147h13m-13 5h13m-13 5h13" stroke="#29384a" stroke-dasharray="2 2" stroke-width="2.8"></path>
+                    <rect x="6" y="195" width="120" height="13" fill="url(#ribs)"></rect>
+                    <path d="M2 214h128" stroke="#77848e"></path>
+                  </g>
+                  <g fill="#e2edf0" font-size="8" font-weight="bold">
+                    <use href="#io" x="230"></use><text x="237" y="24">DI 16</text>
+                    <use href="#io" x="284"></use><text x="291" y="24">DI 16</text>
+                    <use href="#io" x="338"></use><text x="345" y="24">DO 16</text>
+                    <use href="#io" x="392"></use><text x="399" y="24">AI 8</text>
+                  </g>
+                  <g fill="none" stroke="#77ffab" stroke-width="5">
+                    <path d="M244 48v3m0 5v3m0 21v3m0 5v3m0 24v3m0 13v3m0 13v3m0 5v3M298 56v3m0 5v3m0 13v3m0 32v3m0 5v3m0 37v3"></path>
+                    <path d="M352 48v3m0 21v3m0 5v3m0 48v3m0 21v3m0 5v3M406 48v3m0 5v3m0 13v3m0 21v3"></path>
+                    <path d="M298 147v3M406 115v3" stroke="#ffc565"></path>
+                  </g>
+                </g>
+              </g>
+
+              <path d="m460 473 161-55 145 77-166 64Z" fill="#1d5e69" opacity=".34" filter="url(#ambient)"></path>
+              <path d="m475 479 148-55 133 69-152 57Z" fill="#15796f" opacity=".45" filter="url(#contact)"></path>
+              <use href="#sheet" y="63"></use><use href="#sheet" y="42"></use><use href="#sheet" y="21"></use><use href="#sheet"></use>
+              <g transform="matrix(1 -.38 1 .51 470 408)">
+                <rect x="13" y="13" width="124" height="109" rx="5" fill="#008377" fill-opacity=".72"></rect>
+                <text x="75" y="83" text-anchor="middle" fill="#f3fffd" font-family="Arial, sans-serif" font-weight="bold" letter-spacing="-2" font-size="44">RAW</text>
+              </g>
+              <g stroke="#3c5965" fill="none" stroke-width="1.25">
+                <path d="M69 121h116l50 50M526 179l68-68h155M631 380l66-63h62"></path>
+                <g fill="white" stroke="#008c7d" stroke-width="1.6">
+                  <circle cx="235" cy="171" r="5"></circle><circle cx="526" cy="179" r="5"></circle><circle cx="631" cy="380" r="5"></circle>
+                </g>
+              </g>
+              <g class="callouts" font-family="Consolas, monospace" font-size="16" letter-spacing=".6" font-weight="bold" fill="#294554">
+                <text x="69" y="110">PLC</text>
+                <text x="749" y="100" text-anchor="end">I/O MODULES</text>
+                <text x="759" y="306" text-anchor="end">RAW PACK</text>
+              </g>
+            </svg>
+          </figure>
+        </div>
+      </div>
+      <div class="platforms" role="group" aria-label="Supported environments. Open details for each">
+        <div class="wrap platform-grid">
+          <button type="button" class="platform" data-dialog="step7" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#classic"></use></svg>
+            <span><b>STEP 7 Classic</b><small>STL/LAD/FBD blocks &amp; networks</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="portal" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#tia"></use></svg>
+            <span><b>TIA Portal</b><small>PLC programs, tags &amp; HMI</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="drives" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#starter"></use></svg>
+            <span><b>Siemens STARTER</b><small>SINAMICS drives &amp; BICO</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+          </button>
+          <button type="button" class="platform" data-dialog="winccflex" aria-haspopup="dialog">
+            <svg class="icon" aria-hidden="true"><use href="#winccflex-icon"></use></svg>
+            <span><b>WinCC flexible 2008</b><small>.hmi panels, tags, alarms &amp; VBS</small></span>
+            <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section wrap" id="workflow" aria-labelledby="process-title">
+      <p class="eyebrow">How it works</p>
+      <h2 id="process-title">From project to library</h2>
+      <ol class="steps">
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#folder"></use></svg>01</div>
+          <h3>Pick a project</h3>
+          <p>Point to a project file or folder. The exporter detects its components and checks whether the installed Siemens environment is ready.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#jobs"></use></svg>02</div>
+          <h3>Run the export queue</h3>
+          <p>The coordinator hands each job to its environment adapter. The Export Queue shows the active stage, progress, and any stop reasons.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#cube"></use></svg>03</div>
+          <h3>Verify the RAW snapshot</h3>
+          <p>RAW is a saved immutable export version. Every run writes a receipt with SHA-256 digests so you can verify file integrity anytime.</p>
+        </li>
+        <li>
+          <div class="step-head" aria-hidden="true"><svg class="icon"><use href="#books"></use></svg>04</div>
+          <h3>Browse offline anywhere</h3>
+          <p>Open PLC blocks, drive passports, HMI screens, and PDFs on any Windows PC. Compare versions or build a local Search Index.</p>
+        </li>
+      </ol>
+      <details class="pack">
+        <summary><svg class="icon net" aria-hidden="true"><use href="#tree"></use></svg><span>How do PLCs, drives, and panels from one project form a single system?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+        <div class="answer">
+          <div class="map" role="group" aria-label="Example export of an integrated project with PLC and drives">
+            <div><b>Line_01.s7p</b><small>PLC + drives</small></div>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"></use></svg>
+            <div><b>Two export jobs</b><small>Classic &amp; STARTER</small></div>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"></use></svg>
+            <section class="twins" aria-label="Two independent packs">
+              <div><b>Project Pack</b><small>PLC RAW versions</small></div>
+              <div><b>Project Pack</b><small>Drive RAW versions</small></div>
+            </section>
+            <svg class="icon" aria-hidden="true"><use href="#arrow"></use></svg>
+            <div><b>System Pack</b><small>Unified system tree</small></div>
+          </div>
+          <p>For an integrated .s7p project you can pick PLC, STARTER drives, and WinCC flexible panels in any combination — each adapter creates its own verified Project Pack. A System Pack links those packs without duplicating files. Auto-linking by shared .s7p path runs only when components are unambiguous with matching hashes; otherwise the engineer stays in control.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="section demo" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <p class="eyebrow">Interactive demo</p>
+        <h2 id="demo-title">One line, four daily tasks</h2>
+        <div class="demo-grid">
+          <div>
+            <div class="use-cases" data-switch="" role="group" aria-label="Engineering tasks">
+              <button class="case" aria-pressed="true" aria-controls="inspect">
+                <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Inspect RAW</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+                <small>Open a 1-screen drive passport and cross-check motor nameplate data against raw exported parameters.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="comparison">
+                <svg class="icon" aria-hidden="true"><use href="#compare"></use></svg><span>Compare versions</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+                <small>Compare setpoints across two STARTER versions. Switch to raw lines to verify exact file differences.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="find">
+                <svg class="icon" aria-hidden="true"><use href="#search"></use></svg><span>Search index</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+                <small>Find a single signal across PLC logic, HMI screens, drive parameters, and PDF schematics — with exact source attribution.</small>
+              </button>
+              <button class="case" aria-pressed="false" aria-controls="ai">
+                <svg class="icon" aria-hidden="true"><use href="#chat"></use></svg><span>AI Knowledge Pack</span>
+                <svg class="icon link-arrow" aria-hidden="true"><use href="#arrow"></use></svg>
+                <small>Pick a chat-friendly Markdown layout. The exporter builds local files from your selected index snapshot — you decide what leaves your PC.</small>
+              </button>
+            </div>
+            <p class="case-text"></p>
+          </div>
+          <div class="window">
+            <div class="titlebar"><svg aria-hidden="true"><use href="#brand"></use></svg><b style="font-weight:600">Conveyor Line 01</b><span>Preview · Synthetic sample</span></div>
+            <article id="inspect" class="demo-panel" aria-label="Drive data viewer">
+              <div class="panel-head">
+                <h3>Conveyor Drive</h3>
+                <div class="switch" data-switch="" role="group" aria-label="Drive view mode">
+                  <button aria-pressed="true" aria-controls="passport">Passport</button>
+                  <button aria-pressed="false" aria-controls="source">Raw CSV</button>
+                </div>
+              </div>
+              <div id="passport">
+                <div class="device">
+                  <svg class="icon" aria-hidden="true"><use href="#starter"></use></svg>
+                  <div><b>SINAMICS G120C</b><p>Motor M1 · STARTER · Version 01</p></div>
+                </div>
+                <dl class="specs">
+                  <div><dt>Power</dt><dd>4 kW</dd></div>
+                  <div><dt>Voltage</dt><dd>400 V</dd></div>
+                  <div><dt>Frequency</dt><dd>50 Hz</dd></div>
+                  <div><dt>Speed</dt><dd>1,450 rpm</dd></div>
+                  <div><dt>Ramp-up time</dt><dd>5 s</dd></div>
+                  <div><dt>Ramp-down time</dt><dd>4 s</dd></div>
+                </dl>
+              </div>
+              <div id="source" hidden="">
+                <p class="sub">DRIVE_PARAMS.csv · Version 01 · Selected columns</p>
+                <pre class="code">Parameter,Index,Value,Unit
+p307,0,4,kW
+p304,0,400,Vrms
+p310,0,50,Hz
+p311,0,1450,rpm
+p1120,0,5,s
+p1121,0,4,s
+p1082,0,1500,rpm</pre>
+              </div>
+            </article>
+            <article id="comparison" class="demo-panel" aria-label="Compare two exports" hidden="">
+              <div class="panel-head">
+                <h3>RAW Comparison</h3>
+                <div class="switch" data-switch="" role="group" aria-label="Comparison mode">
+                  <button aria-pressed="true" aria-controls="semantic">By parameters</button>
+                  <button aria-pressed="false" aria-controls="lines">By lines</button>
+                </div>
+              </div>
+              <p class="sub">Conveyor Drive · Version 01 → 02 · Second export is partial</p>
+              <div id="semantic">
+                <table class="delta">
+                  <thead><tr><th>Parameter</th><th>Before</th><th>After</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>p1120</code> <span>Ramp-up</span></td><td>5 s</td><td>8 s</td></tr>
+                    <tr><td><code>p1121</code> <span>Ramp-down</span></td><td>4 s</td><td>4 s</td></tr>
+                    <tr><td><code>p1082</code> <span>Max speed</span></td><td>1,500 rpm</td><td class="warn">? Not exported</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="lines" hidden="">
+                <pre class="code">  Parameter,Index,Value,Unit
+<span class="old">− p1120,0,5,s</span>
+<span class="new">+ p1120,0,8,s</span>
+  p1121,0,4,s
+<span class="old">− p1082,0,1500,rpm</span></pre>
+              </div>
+              <p class="note">Ramp-up time increased by 3 s. Parameter p1082 is missing from the partial second export, so deletion cannot be assumed from this data.</p>
+            </article>
+            <article id="find" class="demo-panel" aria-label="Sample snapshot search" hidden="">
+              <div class="panel-head"><h3>Search Index</h3><span class="sub">Sample snapshot · 5 objects</span></div>
+              <label class="search">
+                <svg class="icon" aria-hidden="true"><use href="#search"></use></svg>
+                <input type="search" id="query" aria-label="Search sample objects" value="Motor_M1" autocomplete="off" placeholder="Signal name or parameter">
+              </label>
+              <div class="row queries"><span>Try</span> <button>Motor_M1</button><button>p1120</button><button>HMI</button></div>
+              <div aria-live="polite">
+                <ul class="files" id="hits">
+                  <li><b class="format">PLC</b><span>Motor_M1 · Conveyor control<small>STEP 7 Classic · FB12.awl · Version 01</small></span></li>
+                  <li><b class="format">HMI</b><span>Motor_M1 · Run indicator<small>TIA Portal · Screen “Infeed” · Version 01</small></span></li>
+                  <li><b class="format">PDF</b><span>Motor_M1 · Schematic callout<small>Conveyor_Circuit.pdf · Revision 02 · Page 7</small></span></li>
+                  <li hidden=""><b class="format">Drive</b><span>p1120 · Ramp-up time<small>STARTER · DRIVE_PARAMS.csv · Version 01</small></span></li>
+                  <li hidden=""><b class="format">HMI</b><span>Line_Ready · Line permissive<small>TIA Portal · Tag table · Version 01</small></span></li>
+                </ul>
+                <p class="empty" hidden="">No matches. Clear the query to view all five objects.</p>
+              </div>
+            </article>
+            <article id="ai" class="demo-panel" aria-label="AI chat export format" hidden="">
+              <div class="panel-head">
+                <h3>AI Knowledge Pack</h3>
+                <div class="switch" data-switch="" role="group" aria-label="File bundle layout">
+                  <button aria-pressed="true" aria-controls="full">By sections</button>
+                  <button aria-pressed="false" aria-controls="light">Single file</button>
+                </div>
+              </div>
+              <div id="full">
+                <p class="sub">Sample sections generated for AI chat</p>
+                <ul class="files">
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"></use></svg><span>01_HARDWARE_DRIVES_NET.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"></use></svg><span>03_PLC_LOGIC.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"></use></svg><span>05b_STARTER_DRIVES.md</span></li>
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"></use></svg><span>07_HMI_SCREENS_SCRIPTS.md</span></li>
+                </ul>
+              </div>
+              <div id="light" hidden="">
+                <p class="sub">Single Markdown document with table of contents</p>
+                <ul class="files">
+                  <li><svg class="icon" aria-hidden="true"><use href="#file"></use></svg><span>Conveyor_Line_01.md<small>Hardware, PLC logic, drives, HMI screens, and PDF schematic text</small></span></li>
+                </ul>
+              </div>
+              <p class="note">Contents follow the active index snapshot. A coverage report lists gaps and objects carried forward from earlier versions.</p>
+            </article>
+            <div class="statusbar"><svg class="icon" aria-hidden="true"><use href="#books"></use></svg><span>Engineering Library</span> <span aria-hidden="true">/</span> <span id="demo-path">RAW preview</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Хронология на 22.12.2026. Ноябрь до Git — JOURNAL_BODY и STATUS из 277dc42.
+         Поздние этапы — история Git, STATUS.md, UI_CHANGELOG.md, WINCC_FLEXIBLE_RU.md и UI_UX_ROADMAP.md.
+         Только у последнего завершённого этапа находятся id="current" и класс today.
+         Обсуждаемые направления хранятся отдельно в #plans и связанных template. -->
+    <section class="section wrap timeline-grid" id="roadmap" aria-labelledby="history-title">
+      <div class="timeline-intro">
+        <p class="eyebrow">History &amp; roadmap</p>
+        <h2 id="history-title">Roadmap</h2>
+        <p>What already works in Factory Exporter and what we are exploring next. Status as of December 28, 2026.</p>
+        <div class="switch" id="filter" role="group" aria-label="Roadmap filter">
+          <button data-filter="all" aria-pressed="true">All stages</button>
+          <button data-filter="done" aria-pressed="false">Shipped</button>
+          <button data-filter="plan" aria-pressed="false">Planned</button>
+        </div>
+      </div>
+      <div class="roadmap-body" aria-live="polite">
+        <ol class="history" data-stage="done">
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Nov 10–11, 2026</span>
+                <span>SIMATIC Manager export</span>
+                <span class="summary">Restored STEP 7 Classic block extraction from the Windows desktop app, clearly separating readable sources and know-how protected blocks.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Early verification cross-checked STL/AWL files, saved SCL sources, and receipts, and tested queue recovery after simulated process interruptions.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Nov 17, 2026</span>
+                <span>TIA Portal in the shared queue</span>
+                <span class="summary">Verified TIA Portal V17 export via Openness, extracting PLC logic and HMI panel data.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Testing highlighted strict environment dependencies such as Startdrive options, so environment readiness and per-attempt outcomes are tracked independently.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Nov 20–21, 2026</span>
+                <span>Engineering Library</span>
+                <span class="summary">Introduced Project Pack and System Pack, offline RAW viewer, PDF revisions, and portable ZIP transfer.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Projects and Export Queue gained filters, manual queue control, and attempt history. Version 0.5.7 connected selected versions to a local FTS5 Search Index.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Nov 29–30, 2026</span>
+                <span>Version lifecycle management</span>
+                <span class="summary">Added safe removal of individual RAW versions or entire project packs with explicit control over disk cleanup.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Catalog entries and on-disk export files can be managed separately while blocking accidental deletion of versions referenced by the active Search Index.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 1–2, 2026</span>
+                <span>Portability &amp; AI access</span>
+                <span class="summary">Separated workspace data from application binaries. Added AI Knowledge Pack v4 and a read-only MCP server.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Local projects export cleanly without an external asset registry. Engineers can generate Markdown bundles for AI chat or connect compatible MCP clients to verified index snapshots.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 5–7, 2026</span>
+                <span>Redesigned desktop workspace</span>
+                <span class="summary">Rebuilt navigation, export queue, and RAW inspection. Moved PDF search into a side pane and added network highlighting for STL/AWL.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Added Light, Dark, and High-Contrast themes, an actionable job failure inspector, and direct navigation from library versions to source files.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 8–10, 2026</span>
+                <span>SINAMICS drives via STARTER</span>
+                <span class="summary">Integrated .s7p projects now let you export PLC, drives, or both. Offline RAW includes 1-screen Drive Passports and MLFB topology.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">After verifying 32-bit COM, the STARTER adapter runs on an isolated project copy. Parameters, BICO links, and DCC charts are browseable and included in AI packs.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 13, 2026</span>
+                <span>Semantic diff &amp; partial-export safety</span>
+                <span class="summary">STARTER comparison separates real setpoint changes from service metadata and flags unobserved rows in partial exports.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Duplicate keys surface as conflicts, AI/MCP exports verify snapshot coverage, ambiguous Classic/STARTER pairings require confirmation, and UX 07.1–07.8b acceptance completed.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 13–14, 2026</span>
+                <span>WinCC flexible 2008 export</span>
+                <span class="summary">Standalone .hmi and integrated HmiEs panels inside .s7p: screens, tags, alarms, text lists, and decoded VBScript without launching WinCC flexible.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Local SQL Server 2014 reads an isolated copy in READ_ONLY mode while a Python decoder parses properties and NRBF records. Full support across RAW viewer, GUID semantic diff, Search Index, AI chat export, and MCP — finalized with live Windows GUI acceptance on Dec 22, 2026.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 17, 2026</span>
+                <span>LAD &amp; FBD diagrams for STEP 7 Classic</span>
+                <span class="summary">Added offline STL/AWL network parsing and a vector LAD/FBD diagram stream directly inside the RAW viewer.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">All block networks render as a continuous collapsible stream with filtering, zoom, repeated-operand highlighting, automatic CP1251/CP1252 comment decoding, and inline STL fallback.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 22, 2026</span>
+                <span>5 UI languages &amp; ZIP transfer polish</span>
+                <span class="summary">Shipped 5 built-in UI languages (RU / EN / DE / 中文 / ES) with OS auto-detection and Siemens IEC terminology, UX 07.9 color-coded ZIP transfer, and a synthetic demo pack.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">One-click language switching updates the UI and PLC tab labels (STL/LAD/FBD, AWL/KOP/FUP, AWL/LAD/FBD). ZIP inspection color-codes New, Same Project, Duplicate, Name Match, and ID Conflict across all themes, and DemoLine_01_PortablePack.zip lets anyone try every feature without Siemens installed.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 26, 2026</span>
+                <span>Open-source v0.6.0 release on GitHub</span>
+                <span class="summary">Published clean MIT-licensed source code, a standalone portable Windows build (no Python required), DemoLine_01_PortablePack.zip, and this interactive overview on GitHub Pages.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Clean source code is live in the <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub repository</a>, while portable Windows archives, <code>DemoLine_01_PortablePack.zip</code>, and <code>SHA256SUMS.txt</code> are published on <a href="https://github.com/HuliosNados/FactoryExporter/releases" target="_blank" rel="noopener">GitHub Releases</a>. Feedback and ideas are welcome via GitHub Issues and Discussions.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 26, 2026</span>
+                <span>v0.6.1 — Fast TIA Portal Compact export, HMI VBScript viewer &amp; Project Pack merge</span>
+                <span class="summary">Engineering Compact profile for TIA Portal (5.6× faster, 64% smaller with zero engineering data loss), VBScript syntax highlighting &amp; TextLists, Full ↔ Compact diff, Project Pack merging, and low-RAM policy.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">In TIA Compact mode, redundant per-tag exports are skipped when their parent TagTable succeeds alongside raster graphics and cycles — cutting real V15.1 HMI export time from 15 min to 2m 43s (−93% files, 100% identical engineering XMLs &amp; tags). Also adds syntax-highlighted HMI VBScript &amp; TextLists, profile-aware <code>Full ↔ Compact</code> diffing, same-environment Project Pack merging, and a configurable low-RAM policy. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date">Dec 28, 2026 <b>Current release</b></span>
+                <span>v0.6.2 — Cross-System Signal Trace (RAW + PDF + MCP)</span>
+                <span class="summary">Trace signals end-to-end across PDF schematics, hardware, PLC logic, HMI screens/tags, and SINAMICS drives with scoped sources, RAW version picker, coverage diagnostics, PDF hit highlighting, and MCP trace_signal.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Adds the <b>Signal Trace</b> tab inside System Pack (plus direct entry from Project Pack and RAW preview). Query an address (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), symbol, HMI tag, or drive parameter (<code>p840</code>) to inspect verified links vs. name-only matches across PDF / HW / PLC / HMI / Drive, jump straight to highlighted source lines or PDF pages, switch RAW snapshots per map without modifying primary library versions, and call <code>trace_signal</code> from MCP clients. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">View v0.6.2 on GitHub</a>.</p>
+            </details>
+          </li>
+        </ol>
+        <section id="plans" data-stage="plan" aria-labelledby="plans-title">
+          <div class="plans-head">
+            <h3 id="plans-title">Development roadmap</h3>
+            <span class="proposed">Proposed</span>
+          </div>
+          <p class="plans-note">Three proposals for upcoming releases. Priority and scope are open for discussion on GitHub.</p>
+          <div class="directions">
+            <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#hmi"></use></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+              <b>WinCC Classic / V7 integration</b>
+              <span>Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#versions"></use></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+              <b>PLC backup archive</b>
+              <span>Manage controller backups with version history, pinning, and retention policies.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-reliability" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#settings"></use></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+              <b>Export resilience</b>
+              <span>Surface actionable fixes for common adapter failures right inside the Export Queue.</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section faq" aria-labelledby="faq-title" id="questions">
+      <div class="wrap timeline-grid">
+        <div>
+          <p class="eyebrow">FAQ</p>
+          <h2 id="faq-title">Before you start</h2>
+        </div>
+        <div>
+          <details>
+            <summary><span>Which computer needs Siemens software?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+            <p class="answer">Only the engineering PC performing the export needs Windows and the matching Siemens tool (or local SQL Server for WinCC flexible 2008). Browsing saved RAW packs, LAD/FBD diagrams, drive passports, HMI screens, PDFs, and diffs works on any Windows laptop with zero Siemens software installed.</p>
+          </details>
+          <details>
+            <summary><span>Does it connect to a live PLC or edit original projects?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+            <p class="answer">No. Factory Exporter reads saved project files strictly offline. It never runs Save, Compile, or Download and never talks to a live controller. Library snapshots reflect the saved project at export time.</p>
+          </details>
+          <details>
+            <summary><span>How do I verify that nothing is missing or corrupted?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+            <p class="answer">Check the receipt and job report. SHA-256 checksums prove file integrity (VERIFIED), while completeness (COMPLETE vs. PARTIAL) is tracked separately with itemized parse errors so partial exports never falsely claim items were deleted.</p>
+          </details>
+          <details>
+            <summary><span>How do PDF schematics and ZIP transfer work?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+            <p class="answer">Attach PDF schematics to any project or system; scanned PDFs support optional manual OCR via Tesseract. Transfer (ZIP) packages selected RAW versions and PDF revisions with SHA-256 verification. Search indexes live separately and can be rebuilt after import.</p>
+          </details>
+          <details>
+            <summary><span>How do Search Index, AI chat export, and MCP fit together?</span><svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg></summary>
+            <p class="answer">The Search Index is a local SQLite FTS5 snapshot of selected RAW versions and PDFs. From it you can export structured Markdown files for AI chat or connect an MCP client to read objects with source citations. The MCP server is strictly read-only.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap bottom">
+      <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"></use></svg>Factory Exporter</a>
+      <p>Windows · v0.6.2 · RU / EN / DE / 中文 / ES · December 28, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <a class="up" href="#overview"><span>Back to top</span> <svg class="icon" aria-hidden="true"><use href="#down"></use></svg></a>
+    </div>
+  </footer>
+
+  <dialog aria-labelledby="info-title">
+    <button class="dismiss" aria-label="Close" autofocus=""><svg class="icon" aria-hidden="true"><use href="#close"></use></svg></button>
+    <div class="dialog-body"></div>
+  </dialog>
+  <template id="step7">SIMATIC Manager</template>
+  <template id="portal">Openness</template>
+  <template id="drives">SINAMICS</template>
+  <template id="winccflex">HMI · SQL Server</template>
+  <!-- Карточки описывают разработки и предложения. Они не запускают адаптеры
+       и не меняют настройки установленного приложения. -->
+  <template id="plan-wincc">Proposed · SCADA</template>
+  <template id="plan-backup">Proposed · Archive</template>
+  <template id="plan-tia">Proposed · TIA Portal</template>
+  <template id="plan-reliability">Proposed · Export Queue</template>
+  <template id="plan-signal">Shipped in v0.6.2 · Engineering Library</template>
+  <template id="latest">December 28, 2026 · v0.6.2</template>
+  <script src="presentation.js"></script>
+
+</body></html>

@@ -48,13 +48,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 14213,
-      "sha256": "315d7420bf5cff73fac3c49c2986e522c54da9f501b1c4c4834fb52558e3f46d"
+      "bytes": 14198,
+      "sha256": "692ea4f5ec7d7ec40bef1243eb76cc34bcd1a36c7e19a9a3f63117d5ea6e3656"
     },
     {
       "path": "README_RU.md",
-      "bytes": 21571,
-      "sha256": "b2d868540d3f5c79b9ded29925a632c368f587d1c41bc448d600c4f9fd31d12c"
+      "bytes": 21547,
+      "sha256": "b00a956251d933cd3ef6f01a58579921e6ddee2468f07c4b7faf3f91ab66b19a"
     },
     {
       "path": "SECURITY.md",
@@ -2758,13 +2758,13 @@
     },
     {
       "path": "docs/STATUS.md",
-      "bytes": 46984,
-      "sha256": "691bcec103ed9c5582c517ede60088aafc7fd09bcca68961f454000b02e7e310"
+      "bytes": 47268,
+      "sha256": "0654ea5a206419c7a9b4b940a7ce947ef13527e9289b931c39ed6a4ed601a4cf"
     },
     {
       "path": "docs/UI_CHANGELOG.md",
-      "bytes": 61060,
-      "sha256": "c31f9692b3259bf902fd7361db111d41ff90b224c7e9e596b85c869df21db06c"
+      "bytes": 61344,
+      "sha256": "923da415f93c5205e6a045c81be73f439420b2595249962f72e1832882597fda"
     },
     {
       "path": "docs/UI_UX_ROADMAP.md",
@@ -2777,14 +2777,29 @@
       "sha256": "9430259dc9c89131d53bb41539cd1c280d4fb7e4d80630d65433b313624e819e"
     },
     {
+      "path": "docs/en.html",
+      "bytes": 68615,
+      "sha256": "74c88199e90f9b9a75ff3193e85b405d7cf4c1c6008ae092e6fa61dc10f10bed"
+    },
+    {
       "path": "docs/favicon.svg",
       "bytes": 381,
       "sha256": "575bd8f458a5c8231cf8d3e3381b3527c3482989added16219e85f1469ec10b2"
     },
     {
       "path": "docs/index.html",
-      "bytes": 161998,
-      "sha256": "a6836e18c962755b97b35fe630cf65d584155d25fa6e3a632a6802b27db8c3f1"
+      "bytes": 87266,
+      "sha256": "cd48296a6a1ba671555452797bd9ff33bfabe9bdc9db58835b020737aa519102"
+    },
+    {
+      "path": "docs/presentation.css",
+      "bytes": 30416,
+      "sha256": "99173fcd90f03cd551140205b7a5785fa5584393085f76f780dc99f318285954"
+    },
+    {
+      "path": "docs/presentation.js",
+      "bytes": 6813,
+      "sha256": "9df27c06074c8b6c1d4a9a7c8293e0df6d3026dca6f197fa3aa8f96395c0f072"
     },
     {
       "path": "docs/robots.txt",
@@ -2848,8 +2863,8 @@
     },
     {
       "path": "docs/sitemap.xml",
-      "bytes": 681,
-      "sha256": "54c34510693509a1e146df9929ad61df215348a55de3722cbc50ab7bc00438e9"
+      "bytes": 966,
+      "sha256": "0a08b9f343cc43b3f20f7480cfe3ef06662e68f798cd1914ac1e2eea94a0dfc0"
     },
     {
       "path": "native/KT4_BULK_FIRST_0.2_CONTINUATION/src/BulkFirst.cs",
@@ -3018,8 +3033,8 @@
     },
     {
       "path": "tools/public_distribution.py",
-      "bytes": 10852,
-      "sha256": "244a6c481f163adab00ded78eb292df0486729fb00e1c4948ecb875525c066c5"
+      "bytes": 10932,
+      "sha256": "5eede50031de5c354f7334d1a61ad67a3f1fbee6d37b4166ecdbd0dc600bb758"
     },
     {
       "path": "tools/retry_tia_diagnostic_fixes.py",

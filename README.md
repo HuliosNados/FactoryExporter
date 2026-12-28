@@ -14,7 +14,7 @@ Export **STEP 7 Classic**, **TIA Portal**, **Siemens STARTER (SINAMICS)**, and *
 [![Languages](https://img.shields.io/badge/UI%20languages-EN%20%7C%20RU%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#interface-languages)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-007f73?style=flat-square)](LICENSE)
-[![Interactive Demo](https://img.shields.io/badge/Live%20Overview%20%26%20Roadmap-GitHub%20Pages-0b5a8a?style=flat-square)](https://huliosnados.github.io/FactoryExporter/?lang=en)
+[![Interactive Demo](https://img.shields.io/badge/Live%20Overview%20%26%20Roadmap-GitHub%20Pages-0b5a8a?style=flat-square)](https://huliosnados.github.io/FactoryExporter/en.html)
 
 </div>
 
@@ -31,7 +31,7 @@ If you work with industrial automation, you know the pain:
 1. Export once on the engineering workstation (strictly **offline & read-only** — original projects stay untouched, never connects to a live PLC).
 2. Carry the verified **Project Pack / System Pack** (or portable ZIP) to **any Windows laptop** — no Siemens installation needed to browse, compare, search, or export for AI.
 
-> **Interactive browser overview & roadmap:** Open **[Factory Exporter Live Presentation (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)** (or open [`docs/index.html`](docs/index.html) locally in any browser — 100% self-contained, works offline).
+> **Interactive browser overview & roadmap:** Open **[Factory Exporter Live Presentation (EN / RU)](https://huliosnados.github.io/FactoryExporter/en.html)** (or open [`docs/en.html`](docs/en.html) locally in any browser — works offline from the docs folder).
 
 ---
 
@@ -179,7 +179,7 @@ Yes. See [`docs/PORTABILITY_RU.md`](docs/PORTABILITY_RU.md) and [`docs/GITHUB_RE
 ## Documentation
 
 - [Russian README (`README_RU.md`)](README_RU.md)
-- [Interactive HTML Overview & Roadmap (`docs/index.html`)](docs/index.html) · [Live on GitHub Pages (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)
+- [Interactive HTML Overview & Roadmap (`docs/en.html`)](docs/en.html) · [Live on GitHub Pages (EN / RU)](https://huliosnados.github.io/FactoryExporter/en.html)
 - [Portability & Environment Setup (`docs/PORTABILITY_RU.md`)](docs/PORTABILITY_RU.md)
 - [WinCC flexible 2008 Technical Guide (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Architecture (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)
