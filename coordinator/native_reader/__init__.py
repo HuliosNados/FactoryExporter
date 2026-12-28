@@ -1,6 +1,6 @@
 """Bundled read-only STEP 7 Classic v1 NativeReader runtime (Subsystems 01..12).
 
-Upstream status: ACCEPTED_CLASSIC_V1_PRIMARY (commit 2d33649).
+Upstream status: ACCEPTED_CLASSIC_V1_PRIMARY (commit 4e4a749).
 Pure Python stdlib; zero Siemens binaries, zero research/valid dependencies.
 """
 from .pack.classic_v1 import (
@@ -17,4 +17,4 @@ from .pack.classic_v1 import (
     read_project,
 )
 
-UPSTREAM_COMMIT = "2d33649"
+UPSTREAM_COMMIT = "4e4a749"

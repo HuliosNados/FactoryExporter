@@ -66,6 +66,7 @@ _EMPTY_BINFO: dict = {
     "t_any": {},
     "param_sub": {},
     "inout_sub": {},
+    "multi_inst_names": {},
     "formal_names": [],
     "formal_specs": [],
     "fc_params": [],
@@ -165,28 +166,183 @@ def _is_call_timestamp_conflict(t1_caller: bytes, env: dict, block_idx: dict[tup
     return _ts6_key(t1_caller) < _ts6_key(t2_callee)
 
 
+def _is_call_callee_missing(env: dict, block_idx: dict[tuple[str, int], dict]) -> bool:
+    """Return True when a closed `BLD` CALL targets a block absent from the offline folder.
+
+    Verified on `VS44 00000018/OB40 -> FC3` (`NO_G1`): when `list1` is absent and the callee
+    block does not exist in the folder, STEP 7 cannot resolve its formal interface and leaves
+    the `BLD ... UC ... BLD` envelope unreduced.
+    """
+    if not block_idx or not env.get("closed"):
+        return False
+    ckind = CALL_KIND_BY_AREA.get(env["uc_area"])
+    cnum = env.get("uc_number")
+    if ckind is None or cnum is None:
+        return False
+    return (ckind, cnum) not in block_idx
+
+
+def _is_verified_zero_param_call(net: list[dict], env: dict, block_idx: dict[tuple[str, int], dict]) -> bool:
+    """Return True when a closed `BLD` CALL targets a live 0-param callee with zero pin transfers.
+
+    Allows `CALL FC/SFC/FB/SFB` without formal parameters to stay `source="bytecode_fallback"`
+    (preserving `VALID 10` observations such as `KM3 FC41 net 62`) while marking `pins_verified=True`
+    and avoiding spurious `CALL_PINS_UNVERIFIED` diagnostics.
+    """
+    if not env.get("closed") or env.get("params_700b") or env.get("nested_bld11", 0) != 0:
+        return False
+    ckind = CALL_KIND_BY_AREA.get(env["uc_area"])
+    cnum = env.get("uc_number")
+    if ckind is None or cnum is None:
+        return False
+    cinfo = block_idx.get((ckind, cnum))
+    if not cinfo or cinfo.get("formal_specs"):
+        return False
+    seq = net[env["start_idx"] : env["end_idx"] + 1]
+    if any("auto_label" in ins for ins in seq[1:]):
+        return False
+    ob = env["open_bld"]
+    cb = env["close_bld"]
+    if seq[0]["op"] != 0x8E or seq[0]["val_lo"] != ob or seq[-1]["op"] != 0x8E or seq[-1]["val_lo"] != cb:
+        return False
+    uc_positions = [idx for idx, ins in enumerate(seq) if ins["op"] == 0x40]
+    if len(uc_positions) != 1:
+        return False
+    uc_idx = uc_positions[0]
+    if ob in (1, 7) and env["uc_area"] in (12, 14):
+        # BLD 1/7; [= Lx.0]; [TAR2 LD<s>]; UC; [LAR2 LD<s>]; BLD 2/8
+        pre_i = 1
+        post_i = uc_idx + 1
+        if pre_i < uc_idx and seq[pre_i]["op"] == 0x09 and seq[pre_i]["area"] == 7 and seq[pre_i]["width"] == 1 and seq[pre_i]["mode"] == 1:
+            pre_i += 1
+        if (
+            pre_i < uc_idx
+            and post_i < len(seq) - 1
+            and seq[pre_i]["op"] == 0x15
+            and seq[pre_i]["area"] == 7
+            and seq[pre_i]["width"] == 4
+            and seq[pre_i]["mode"] == 1
+            and seq[post_i]["op"] == 0x13
+            and seq[post_i]["area"] == 7
+            and seq[post_i]["width"] == 4
+            and seq[post_i]["mode"] == 1
+            and seq[pre_i]["val_lo"] == seq[post_i]["val_lo"]
+        ):
+            pre_i += 1
+            post_i += 1
+        return pre_i == uc_idx and post_i == len(seq) - 1
+    if ob in (3, 9) and env["uc_area"] in (13, 15) and env.get("opn_di") is not None:
+        inst_db = env["opn_di"]
+        if len(seq) == 10:
+            # Standard: BLD 3/9; = Lx.0; CDB; OPN DI<db>; TAR2 LD<s>; LAR2 P#DBX0.0; UC; LAR2 LD<s>; CDB; BLD 4/10
+            return (
+                seq[1]["op"] == 0x09 and seq[1]["area"] == 7 and seq[1]["width"] == 1 and seq[1]["mode"] == 1
+                and seq[2]["raw_hex"] == "fb7c"
+                and seq[3]["op"] == 0x50 and seq[3]["area"] == 6 and seq[3]["mode"] == 1 and seq[3]["val_lo"] == inst_db
+                and seq[4]["op"] == 0x15 and seq[4]["area"] == 7 and seq[4]["width"] == 4 and seq[4]["mode"] == 1
+                and seq[5]["raw_hex"] == "fe0b84000000"
+                and uc_idx == 6
+                and seq[7]["op"] == 0x13 and seq[7]["area"] == 7 and seq[7]["width"] == 4 and seq[7]["mode"] == 1
+                and seq[7]["val_lo"] == seq[4]["val_lo"]
+                and seq[8]["raw_hex"] == "fb7c"
+            )
+        if len(seq) == 9:
+            # CODE_VERSION1: BLD 3/9; CDB; OPN DI<db>; TAR2 LD<s>; LAR2 P#DBX0.0; UC; LAR2 LD<s>; CDB; BLD 4/10
+            return (
+                seq[1]["raw_hex"] == "fb7c"
+                and seq[2]["op"] == 0x50 and seq[2]["area"] == 6 and seq[2]["mode"] == 1 and seq[2]["val_lo"] == inst_db
+                and seq[3]["op"] == 0x15 and seq[3]["area"] == 7 and seq[3]["width"] == 4 and seq[3]["mode"] == 1
+                and seq[4]["raw_hex"] == "fe0b84000000"
+                and uc_idx == 5
+                and seq[6]["op"] == 0x13 and seq[6]["area"] == 7 and seq[6]["width"] == 4 and seq[6]["mode"] == 1
+                and seq[6]["val_lo"] == seq[3]["val_lo"]
+                and seq[7]["raw_hex"] == "fb7c"
+            )
+    return False
+
+
+def _index_ssb_nodes(nodes: list[dict] | None) -> dict[int, dict]:
+    """Recursively index binary SSB nodes by their byte `start` offset."""
+    out: dict[int, dict] = {}
+
+    def walk(seq: list[dict]) -> None:
+        for nd in seq:
+            if "start" in nd:
+                out[nd["start"]] = nd
+            if nd.get("children"):
+                walk(nd["children"])
+            if nd.get("element") and isinstance(nd["element"], dict):
+                walk([nd["element"]])
+
+    walk(nodes or [])
+    return out
+
+
 def _synthesize_no_text_decls(
     fixed_fields: list[dict],
     temp_fields: list[dict],
+    ssb_nodes: list[dict] | None = None,
 ) -> tuple[list[tuple[str, str, tuple]], list[tuple[str, str, tuple]]]:
-    """Synthesize STEP 7 positional declarations when a code block has no `group1` text.
+    """Synthesize STEP 7 positional declarations when a block has no `group1` text.
 
     STEP 7 assigns one continuous zero-based pre-order ordinal across all binary SSB nodes
     (excluding `RET_VAL`, which keeps its literal name without incrementing the ordinal),
     using section prefixes `IN`, `OUT`, `IO`, `STAT`, `TEMP` (verified on `I0887s7 FC83`,
-    `FIB2 FC127/129`, `VS14 FB1/FB20`, `KM134 FB1509`, `Teci_Ru`).
+    `FIB2 FC127/129/FB132`, `VS14 FB1/FB20`, `KM134 FB1509/SFC36..38`, `Teci_Ru`).
+    When an `IN_OUT` complex field (`inout_pointer=True`) is backed by a binary SSB
+    `STRUCT`/`ARRAY` node in `ssb_nodes`, its inner children are traversed in pre-order
+    so subsequent `STAT`/`TEMP` ordinals and `#IO<n>.IO<m>` member paths stay exact.
     """
     ordinal = [0]
+    node_by_start = _index_ssb_nodes(ssb_nodes)
+
+    def next_name(sec: str) -> str:
+        if sec == "RET_VAL":
+            return "RET_VAL"
+        pfx = _SYNTH_SECTION_PREFIX.get(sec, "STAT")
+        nm = f"{pfx}{ordinal[0]}"
+        ordinal[0] += 1
+        return nm
+
+    def build_raw_ssb(nd: dict) -> tuple[str, str, tuple]:
+        sec = nd.get("section", "STAT")
+        name = next_name(sec)
+        ntype = nd["type"]
+        if ntype == "STRUCT" and nd.get("children"):
+            children = [build_raw_ssb(ch) for ch in nd["children"]]
+            tag = "INSTANCE" if nd.get("expanded") else "STRUCT"
+            return (sec, name, (tag, children))
+        if ntype == "ARRAY" and nd.get("element"):
+            elem = nd["element"]
+            if elem.get("type") == "STRUCT" and elem.get("children"):
+                children = [build_raw_ssb(ch) for ch in elem["children"]]
+                elem_sp: tuple = ("STRUCT", children)
+            else:
+                elem_sp = ("LEAF", elem["type"])
+            bounds = tuple(tuple(int(x) for x in pair) for pair in nd.get("bounds", ()))
+            return (sec, name, ("ARRAY", bounds, elem_sp))
+        return (sec, name, ("LEAF", ntype))
 
     def build_node(lf: dict) -> tuple[str, str, tuple]:
         sec = lf.get("section", "STAT")
-        if sec == "RET_VAL":
-            name = "RET_VAL"
-        else:
-            pfx = _SYNTH_SECTION_PREFIX.get(sec, "STAT")
-            name = f"{pfx}{ordinal[0]}"
-            ordinal[0] += 1
+        name = next_name(sec)
         ltype = lf["type"]
+        if lf.get("inout_pointer"):
+            raw_nd = node_by_start.get(lf.get("ssb_start"))
+            if raw_nd is not None:
+                if raw_nd.get("type") == "STRUCT" and raw_nd.get("children"):
+                    children = [build_raw_ssb(ch) for ch in raw_nd["children"]]
+                    return (sec, name, ("STRUCT", children))
+                if raw_nd.get("type") == "ARRAY" and raw_nd.get("element"):
+                    elem = raw_nd["element"]
+                    if elem.get("type") == "STRUCT" and elem.get("children"):
+                        children = [build_raw_ssb(ch) for ch in elem["children"]]
+                        elem_sp: tuple = ("STRUCT", children)
+                    else:
+                        elem_sp = ("LEAF", elem["type"])
+                    bounds = tuple(tuple(int(x) for x in pair) for pair in raw_nd.get("bounds", ()))
+                    return (sec, name, ("ARRAY", bounds, elem_sp))
+            return (sec, name, ("LEAF", ltype))
         if "fields" in lf:
             children = [build_node(cf) for cf in lf["fields"]]
             tag = "INSTANCE" if lf.get("expanded") else "STRUCT"
@@ -195,7 +351,7 @@ def _synthesize_no_text_decls(
             elem = lf["element"]
             if "fields" in elem:
                 children = [build_node(cf) for cf in elem["fields"]]
-                elem_sp: tuple = ("STRUCT", children)
+                elem_sp = ("STRUCT", children)
             else:
                 elem_sp = ("LEAF", elem["type"])
             return (sec, name, ("ARRAY", tuple(lf["bounds"]), elem_sp))
@@ -204,6 +360,30 @@ def _synthesize_no_text_decls(
     fixed_decls = [build_node(lf) for lf in fixed_fields]
     temp_decls = [build_node(lf) for lf in temp_fields]
     return fixed_decls, temp_decls
+
+
+def _collect_multi_inst_names(
+    layout_fields: list[dict],
+    named_decls: list[tuple[str, str, tuple]],
+) -> dict[tuple[int, str, int], str]:
+    """Map `(abs_bit_offset, ref_type, target_num) -> field_path` for multi-instance FB/SFB fields."""
+    out: dict[tuple[int, str, int], str] = {}
+
+    def walk(lfields: list[dict], ndecls: list[tuple[str, str, tuple]], prefix: str) -> None:
+        if len(lfields) != len(ndecls):
+            return
+        for lf, (_sec, nm, nsp) in zip(lfields, ndecls):
+            path = f"{prefix}.{nm}" if (prefix and nm) else (nm or prefix)
+            rt = lf.get("ref_type")
+            tgt = lf.get("target")
+            abo = lf.get("abs_bit_offset")
+            if rt in ("FB", "SFB") and isinstance(tgt, int) and isinstance(abo, int) and path:
+                out[(abo, rt, tgt)] = path
+            if "fields" in lf and not lf.get("inout_pointer") and nsp[0] in ("STRUCT", "INSTANCE"):
+                walk(lf["fields"], nsp[1], path)
+
+    walk(layout_fields, named_decls, "")
+    return out
 
 
 def _ordinal_declarations(fields):
@@ -289,8 +469,10 @@ def build_folder_index(
         fixed_decls = [d for d in decls if d[0] != "TEMP"]
         temp_decls = [d for d in decls if d[0] == "TEMP"]
         no_g1_text_names = False
-        if ordinal_stl and key[0] in ("OB", "FB", "FC") and not ssb["text"]:
-            fixed_decls, temp_decls = _synthesize_no_text_decls(lay["fixed_fields"], lay["temp_fields"])
+        if ordinal_stl and key[0] in ("OB", "FB", "FC", "SFC", "SFB") and not ssb["text"]:
+            fixed_decls, temp_decls = _synthesize_no_text_decls(
+                lay["fixed_fields"], lay["temp_fields"], ssb.get("nodes")
+            )
             no_g1_text_names = bool(fixed_decls or temp_decls)
         ok_f, f_bit, f_any, p_sub = (
             build_bit_index(lay["fixed_fields"], fixed_decls) if (decls or no_g1_text_names) else (False, {}, {}, {})
@@ -316,6 +498,11 @@ def build_folder_index(
             if (fixed_decls and len(fixed_decls) == len(lay["fixed_fields"]))
             else []
         )
+        multi_inst_names = (
+            _collect_multi_inst_names(lay["fixed_fields"], fixed_decls)
+            if (fixed_decls and len(fixed_decls) == len(lay["fixed_fields"]))
+            else {}
+        )
         formal_names = [d[1] for d in fixed_decls if d[0] in ("IN", "OUT", "IN_OUT", "RET_VAL")]
         fc_params = [d[1] for d in fixed_decls] if key[0] == "FC" else []
         _t1_blk, t2_blk = read_subblk_timestamps(raw_sub, ssb["slot"])
@@ -328,6 +515,7 @@ def build_folder_index(
             "t_any": t_any,
             "param_sub": p_sub,
             "inout_sub": inout_sub,
+            "multi_inst_names": multi_inst_names,
             "formal_names": formal_names,
             "formal_specs": formal_specs,
             "fc_params": fc_params,
@@ -351,6 +539,7 @@ def build_folder_index(
                 "t_any": {},
                 "param_sub": {},
                 "inout_sub": {},
+                "multi_inst_names": {},
                 "formal_names": [],
                 "formal_specs": [],
                 "fc_params": [],
@@ -372,16 +561,19 @@ def _render_call_network_stl(
     f40: set[int],
     *,
     lang: str = "EN",
+    conflict_ranges: list[tuple[int, int]] | None = None,
 ) -> list[str]:
     """Render STL statements for a network containing one or more reduced `CALL`s.
 
     Threads the PE-ICCAPX latching `0x40` explicit `OPN DB` state across `CALL`
     boundaries so stale shifted `group2` flags before or inside a `CALL` still
-    unfold the next `OPN DB` pair accurately.
+    unfold the next `OPN DB` pair accurately. Any unreduced `conflict_ranges`
+    (timestamp conflict or missing callee) are emitted verbatim without OPN folding.
     """
     if closed_envs and len(closed_envs) == len(calls):
         stmts: list[str] = []
         env_by_start = {e["start_idx"]: (e, c) for e, c in zip(closed_envs, calls)}
+        conflict_by_start = {rs: re for rs, re in (conflict_ranges or [])}
         i = 0
         n = len(insns)
         pending: list[dict] = []
@@ -414,6 +606,16 @@ def _render_call_network_stl(
                 pending_opn40 = False
                 stmt_counter += 1 + len(call_obj["params"])
                 i = env["end_idx"] + 1
+            elif i in conflict_by_start:
+                flush_pending()
+                r_end = conflict_by_start[i]
+                raw_env = insns[i : r_end + 1]
+                for ins in raw_env:
+                    line, _, _ = format_resolved_instruction(ins, binfo, block_idx, smap, l2_idx, lang=lang)
+                    stmts.append(line)
+                stmt_counter += len(raw_env)
+                pending_opn40 = False
+                i = r_end + 1
             else:
                 pending.append(insns[i])
                 i += 1
@@ -678,6 +880,15 @@ def _read_code_block(
                             })
                             conflict_ranges.append((env["start_idx"], env["end_idx"]))
                             continue
+                        if not l1_calls and _is_call_callee_missing(env, block_idx):
+                            ck = CALL_KIND_BY_AREA.get(env["uc_area"], "BLK")
+                            warnings.append({
+                                "code": "CALL_CALLEE_MISSING",
+                                "network": ni + 1,
+                                "callee": f"{ck}{env['uc_number']}",
+                            })
+                            conflict_ranges.append((env["start_idx"], env["end_idx"]))
+                            continue
                         active_envs.append(env)
                         # When list1 is stale or absent, prefer exhaustive MC7 recovery
                         # over stale cached list1 pins or empty bytecode fallback.
@@ -709,22 +920,28 @@ def _read_code_block(
                             lc = l1_calls[idx_env]
                             cur_call = reduce_call_record(lc, binfo, block_idx, smap, l2_idx, lang=lang)
                             _restore_direct_inputs(cur_call, lc, env, smap, lang)
-                            cur_call["pins_verified"] = False
-                            resolved_calls.append(cur_call)
-                            warnings.append({
-                                "code": "STALE_LIST1_PINS_UNVERIFIED",
-                                "network": ni + 1,
-                                "callee": cur_call["callee"],
-                            })
-                        else:
-                            cur_call = _recover_io_call(net, env, binfo, block_idx, smap, lang)
-                            resolved_calls.append(cur_call)
-                            if cur_call["source"] == "bytecode_fallback":
+                            if not cur_call["params"] and _is_verified_zero_param_call(net, env, block_idx):
+                                cur_call["pins_verified"] = True
+                            else:
+                                cur_call["pins_verified"] = False
                                 warnings.append({
-                                    "code": "CALL_PINS_UNVERIFIED",
+                                    "code": "STALE_LIST1_PINS_UNVERIFIED",
                                     "network": ni + 1,
                                     "callee": cur_call["callee"],
                                 })
+                            resolved_calls.append(cur_call)
+                        else:
+                            cur_call = _recover_io_call(net, env, binfo, block_idx, smap, lang)
+                            if cur_call["source"] == "bytecode_fallback":
+                                if _is_verified_zero_param_call(net, env, block_idx):
+                                    cur_call["pins_verified"] = True
+                                else:
+                                    warnings.append({
+                                        "code": "CALL_PINS_UNVERIFIED",
+                                        "network": ni + 1,
+                                        "callee": cur_call["callee"],
+                                    })
+                            resolved_calls.append(cur_call)
 
                 for call in resolved_calls:
                     for pin in call["params"]:
@@ -738,7 +955,16 @@ def _read_code_block(
                 if has_call:
                     if include_stl:
                         stmts = _render_call_network_stl(
-                            net, active_envs, resolved_calls, binfo, block_idx, smap, l2_idx, f40, lang=lang
+                            net,
+                            active_envs,
+                            resolved_calls,
+                            binfo,
+                            block_idx,
+                            smap,
+                            l2_idx,
+                            f40,
+                            lang=lang,
+                            conflict_ranges=conflict_ranges,
                         )
                 else:
                     if conflict_ranges:

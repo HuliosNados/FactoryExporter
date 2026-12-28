@@ -132,6 +132,28 @@ ANY_TYPE_NAMES = {
     29: "TIMER",
 }
 
+ANY_TYPE_BITS = {
+    1: 1,
+    2: 8,
+    3: 8,
+    4: 16,
+    5: 16,
+    6: 32,
+    7: 32,
+    8: 32,
+    9: 16,
+    10: 32,
+    11: 32,
+    12: 16,
+    14: 64,
+    23: 16,
+    24: 16,
+    25: 16,
+    26: 16,
+    28: 16,
+    29: 16,
+}
+
 TYPE_NAME_TO_TC = {name: tc for tc, name in ANY_TYPE_NAMES.items()}
 
 PTR_AREA_EN = {0: "P", 1: "I", 2: "Q", 3: "M", 4: "DBX", 5: "DIX", 6: "L", 7: "V"}
@@ -497,7 +519,10 @@ def extract_bld_call_envelopes(insns: list[dict]) -> list[dict]:
                     continue
                 if nxt["op"] == 0x40 and uc_ins is None:
                     uc_ins = nxt
-                elif nxt["op"] == 0x50 and nxt["area"] == 6 and opn_di is None:
+                elif nxt["op"] == 0x50 and nxt["area"] == 6 and nxt["mode"] == 1 and opn_di is None:
+                    # Only direct `OPN DI <db>` (mode == 1) names an instance DB;
+                    # indirect `OPN DI [LW n]` (mode == 15) in multi-instance calls
+                    # holds a local stack byte offset, never a DB number.
                     opn_di = nxt["val_lo"]
                 elif nxt["op"] == 0x90 and uc_ins is None:
                     add_ar2 += nxt["val_lo"]
@@ -1062,7 +1087,18 @@ def build_inout_sub_index(
 
     if len(layout_fields) != len(named_decls):
         return {}
-    node_by_start = {nd["start"]: nd for nd in (ssb_nodes or []) if "start" in nd}
+    node_by_start: dict[int, dict] = {}
+
+    def _index_ssb(nodes: list[dict]) -> None:
+        for nd in nodes:
+            if "start" in nd:
+                node_by_start[nd["start"]] = nd
+            if nd.get("children"):
+                _index_ssb(nd["children"])
+            if nd.get("element") and isinstance(nd["element"], dict):
+                _index_ssb([nd["element"]])
+
+    _index_ssb(ssb_nodes or [])
     out: dict[int, tuple[str, dict, dict]] = {}
     for lf, (_sec, nm, nsp) in zip(layout_fields, named_decls):
         if not lf.get("inout_pointer") or nsp[0] not in ("STRUCT", "INSTANCE"):
@@ -1413,11 +1449,14 @@ def resolve_list1_operand(
                 db_head = f'"{db_sym}"' if db_sym else f"DB{db}"
                 cands = dinfo["f_any"].get(boff, [])
                 if cands:
-                    tbits = {1: 1, 2: 8, 3: 8, 4: 16, 5: 16, 6: 32, 7: 32, 8: 32}.get(tc, 8) * rep
+                    elem_bits = ANY_TYPE_BITS.get(tc, 8)
+                    tbits = elem_bits * rep
                     for p, _t, sz in cands:
                         if sz == tbits:
                             return f"{db_head}.{p}"
-                    return f"{db_head}.{cands[0][0]}"
+                # Do not bind a differently sized DB member (e.g. 16-bit INT for BYTE 4);
+                # STEP 7 preserves the explicit ANY pointer `P#DBn.DBX ...`.
+                return abs_any
             if dinfo and dinfo["mode"] in (10, 11) and not dinfo["gate_ok"]:
                 l2_addr = (boff >> 3) | ((boff & 7) << 16)
                 for area_try in (5, 10):
@@ -1698,9 +1737,16 @@ def _resolve_mc7_scalar_value(
         else:
             raw = ins["val_lo"] & 0xFFFF
         return format_typed_literal(raw, tc, w=TYPE_TO_WIDTH.get(expected_type, 0), lang=lang)
-    # Inside a CDB-swapped FB CALL envelope, caller's own AR2-relative instance
-    # fields (normally DI*[AR2, P#off]) are accessed via DB*[AR2, P#off].
-    target_ins = dict(ins, area=6) if (cdb_swapped and ins["area"] == 5 and ins["mode"] == 7) else ins
+    # Inside a CDB-swapped FB CALL envelope, caller's own instance fields
+    # (AR2-relative DI*[AR2,P#off] for instance_mode==7, or direct DI* for
+    # CODE_VERSION1 instance_mode==1) are accessed through DB (area 5).
+    imode = binfo.get("instance_mode")
+    if cdb_swapped and ins["area"] == 5 and ins.get("folded_db") is None and (
+        (imode == 7 and ins["mode"] == 7) or (imode == 1 and ins["mode"] == 1)
+    ):
+        target_ins = dict(ins, area=6)
+    else:
+        target_ins = ins
     resolved, _src = resolve_instruction_operand(target_ins, binfo, block_idx, smap, l2_idx, lang=lang)
     if resolved is not None:
         return resolved
@@ -1740,11 +1786,586 @@ _EMPTY_RESOLVE_INFO: dict = {
     "t_any": {},
     "param_sub": {},
     "inout_sub": {},
+    "multi_inst_names": {},
     "formal_names": [],
     "fc_params": [],
     "gate_ok": False,
     "mode": 0,
 }
+
+
+def _slot_bit_offset(ins: dict) -> int:
+    """Return bit offset addressed by a direct (`mode=1`) or AR2-relative (`mode=7`) instruction."""
+    if ins["mode"] == 7:
+        return ins["val_lo"]
+    return ins["val_lo"] * 8 + (ins["val_hi"] if ins["width"] == 1 else 0)
+
+
+def _is_slot_store(ins: dict, area: int, mode: int, width: int, expected_bit: int) -> bool:
+    """Return True iff `ins` is `T` (`0x11`) into `(area, mode, width)` at exact `expected_bit`."""
+    return (
+        ins["op"] == 0x11
+        and ins["area"] == area
+        and ins["mode"] == mode
+        and ins["width"] == width
+        and _slot_bit_offset(ins) == expected_bit
+    )
+
+
+def _parse_const_u16_ins(ins: dict) -> int | None:
+    """Return the 16-bit unsigned constant loaded by `L <const>` (`area=10, mode=1, w in 2/3`)."""
+    if ins["op"] == 0x10 and ins["area"] == 10 and ins["mode"] == 1 and ins["width"] in (2, 3):
+        return ins["val_lo"] & 0xFFFF
+    return None
+
+
+def _parse_area_ptr_ins(ins: dict) -> tuple[int, int] | None:
+    """Return `(area_code, bit_off)` for `L P#<area><byte>.<bit>` (`38 04 8x ...`)."""
+    if (
+        ins["op"] == 0x10
+        and ins["area"] == 10
+        and ins["width"] == 4
+        and ins["mode"] == 1
+        and ins.get("mod_nibble") == 4
+        and (ins["val_hi"] & 0x8000) != 0
+    ):
+        ac = (ins["val_hi"] >> 8) & 0x0F
+        bit_off = ins["val_lo"] + ((ins["val_hi"] & 7) << 16)
+        return ac, bit_off
+    return None
+
+
+def _fold_call_large_ar2(seq: list[dict], save_ld: int | None) -> list[dict]:
+    """Fold `[+AR2 P#<bits>]+; <OP> DB*/DI*[AR2,P#<rem>]; LAR2 LD<save_ld>` inside CALL envelopes.
+
+    When an FB's instance exceeds 4095.7 bytes (e.g. `KM3 FB502`, `KM5 FB20`), STEP 7 reuses
+    the CALL prologue's `TAR2 LD<save_ld>` slot and brackets large `DB[AR2,...]` / `DI[AR2,...]`
+    operand accesses with `+AR2 P#4090.0` steps and `LAR2 LD<save_ld>`. Strictly requires exact
+    `LAR2 LD<save_ld>` matching the envelope's saved AR2 slot.
+    """
+    if save_ld is None:
+        return seq
+    out: list[dict] = []
+    i = 0
+    n = len(seq)
+    while i < n:
+        if seq[i]["op"] == 0x90:
+            j = i
+            extra_bits = 0
+            while j < n and seq[j]["op"] == 0x90:
+                extra_bits += seq[j]["val_lo"]
+                j += 1
+            if (
+                j + 1 < n
+                and seq[j]["area"] in (5, 6)
+                and seq[j]["mode"] == 7
+                and seq[j + 1]["op"] == 0x13
+                and seq[j + 1]["area"] == 7
+                and seq[j + 1]["width"] == 4
+                and seq[j + 1]["mode"] == 1
+                and seq[j + 1]["val_lo"] == save_ld
+            ):
+                fin = dict(seq[j])
+                fin["val_lo"] = extra_bits + fin["val_lo"]
+                out.append(fin)
+                i = j + 2
+                continue
+        out.append(seq[i])
+        i += 1
+    return out
+
+
+def _try_parse_mc7_ptr_write(
+    seq: list[dict],
+    p: int,
+    *,
+    dst_area: int,
+    dst_mode: int,
+    save_ld: int | None,
+    allow_dbno_ops: frozenset[int],
+    expected_bits: set[int] | None,
+    allow_copy: bool = True,
+) -> tuple[int, int, tuple] | None:
+    """Parse one 6-byte `POINTER` construction or copy into `(dst_area, dst_mode)` at `seq[p]`.
+
+    Supported fail-closed forms:
+    1. Static (`4 insns`): `L <db_u16>; T W@b; L P#<area><off>; T D@b+16`
+    2. AR2-dynamic (`5+ insns`): `L DINO/DBNO; T W@b; [+AR2 P#<bits>]*; TAR2; [LAR2 LD<save>]; T D@b+16`
+    3. Direct 6B copy (`4 insns`, if `allow_copy`): `L W@src; T W@b; L D@src+16; T D@b+16`
+    """
+    n = len(seq)
+    if p + 3 >= n:
+        return None
+    dst0 = seq[p + 1]
+    if dst0["op"] != 0x11 or dst0["area"] != dst_area or dst0["mode"] != dst_mode or dst0["width"] != 3:
+        return None
+    dst_bit = _slot_bit_offset(dst0)
+    if dst_bit % 8 != 0 or (expected_bits is not None and dst_bit not in expected_bits):
+        return None
+
+    cur = seq[p]
+    # Form 1: Static `L <db>; T W@b; L P#<area>; T D@b+16`
+    db_num = _parse_const_u16_ins(cur)
+    if db_num is not None:
+        ap = _parse_area_ptr_ins(seq[p + 2])
+        if ap is not None and _is_slot_store(seq[p + 3], dst_area, dst_mode, 4, dst_bit + 16):
+            return p + 4, dst_bit, ("STATIC", db_num, ap[0], ap[1])
+
+    # Form 2: AR2-dynamic `L DINO/DBNO; T W@b; [+AR2 P#...]*; TAR2; [LAR2 LD<save>]; T D@b+16`
+    # Form 2b (CODE_VERSION1): `L DINO/DBNO; T W@b; L P#DBX<off>; T D@b+16`
+    if cur["op"] in allow_dbno_ops:
+        ap_v1 = _parse_area_ptr_ins(seq[p + 2])
+        if (
+            ap_v1 is not None
+            and ap_v1[0] == 4
+            and _is_slot_store(seq[p + 3], dst_area, dst_mode, 4, dst_bit + 16)
+        ):
+            tag = "V1_DINO" if cur["op"] == 0xDE else "V1_DBNO"
+            return p + 4, dst_bit, (tag, 0, 4, ap_v1[1])
+        q = p + 2
+        add_bits = 0
+        while q < n and seq[q]["op"] == 0x90:
+            add_bits += seq[q]["val_lo"]
+            q += 1
+        if q < n and seq[q]["op"] == 0xD0:  # TAR2 -> ACCU1
+            q += 1
+            has_lar2 = (
+                q < n
+                and save_ld is not None
+                and seq[q]["op"] == 0x13
+                and seq[q]["area"] == 7
+                and seq[q]["width"] == 4
+                and seq[q]["mode"] == 1
+                and seq[q]["val_lo"] == save_ld
+            )
+            if has_lar2:
+                q += 1
+            elif add_bits != 0:
+                return None
+            if q < n and _is_slot_store(seq[q], dst_area, dst_mode, 4, dst_bit + 16):
+                tag = "AR2_DINO" if cur["op"] == 0xDE else "AR2_DBNO"
+                return q + 1, dst_bit, (tag, 0, 5, add_bits)
+
+    # Form 3: 6B copy from caller L or DI/DB
+    if (
+        allow_copy
+        and cur["op"] == 0x10
+        and cur["area"] in (5, 6, 7)
+        and cur["width"] == 3
+        and cur["mode"] in (1, 7)
+    ):
+        src_bit = _slot_bit_offset(cur)
+        src2 = seq[p + 2]
+        if (
+            src2["op"] == 0x10
+            and src2["area"] == cur["area"]
+            and src2["mode"] == cur["mode"]
+            and src2["width"] == 4
+            and _slot_bit_offset(src2) == src_bit + 16
+            and _is_slot_store(seq[p + 3], dst_area, dst_mode, 4, dst_bit + 16)
+        ):
+            return p + 4, dst_bit, ("COPY_PTR", cur["area"], cur["mode"], src_bit)
+
+    return None
+
+
+def _try_parse_mc7_any_write(
+    seq: list[dict],
+    p: int,
+    *,
+    dst_area: int,
+    dst_mode: int,
+    save_ld: int | None,
+    allow_dbno_ops: frozenset[int],
+    expected_bits: set[int] | None,
+    allow_copy: bool = True,
+) -> tuple[int, int, tuple] | None:
+    """Parse one 10-byte `ANY` construction or copy into `(dst_area, dst_mode)` at `seq[p]`.
+
+    Supported fail-closed forms:
+    1. Constructed (`8+ insns`): `L W#16#10<tc>; T W@b; L <rep>; T W@b+16; <6B ptr>@b+32`
+    2. Direct 10B copy (`6 insns`, if `allow_copy`):
+       `L D@src; T D@b; L D@src+32; T D@b+32; L W@src+64; T W@b+64`
+    """
+    n = len(seq)
+    if p + 5 >= n:
+        return None
+    cur = seq[p]
+    dst0 = seq[p + 1]
+    if dst0["op"] != 0x11 or dst0["area"] != dst_area or dst0["mode"] != dst_mode:
+        return None
+    dst_bit = _slot_bit_offset(dst0)
+    if dst_bit % 8 != 0 or (expected_bits is not None and dst_bit not in expected_bits):
+        return None
+
+    # Form 1: Constructed 10B ANY (`L W#16#10<tc>; T W@b; L <rep>; T W@b+16; <6B ptr>@b+32`)
+    syn_tc = _parse_const_u16_ins(cur)
+    if syn_tc is not None and dst0["width"] == 3 and (syn_tc >> 8) == 0x10 and (syn_tc & 0xFF) in ANY_TYPE_NAMES:
+        rep = _parse_const_u16_ins(seq[p + 2])
+        if rep is not None and _is_slot_store(seq[p + 3], dst_area, dst_mode, 3, dst_bit + 16):
+            tail = _try_parse_mc7_ptr_write(
+                seq,
+                p + 4,
+                dst_area=dst_area,
+                dst_mode=dst_mode,
+                save_ld=save_ld,
+                allow_dbno_ops=allow_dbno_ops,
+                expected_bits={dst_bit + 32},
+                allow_copy=False,
+            )
+            if tail is not None:
+                next_p, _tail_bit, ptr_rec = tail
+                return next_p, dst_bit, (ptr_rec[0], syn_tc & 0xFF, rep, ptr_rec[1], ptr_rec[2], ptr_rec[3])
+
+    # Form 2: 10B copy from caller TEMP (L) or FB DI/DB (`LD +0, LD +4, LW +8`)
+    if (
+        allow_copy
+        and cur["op"] == 0x10
+        and cur["area"] in (5, 6, 7)
+        and cur["width"] == 4
+        and cur["mode"] in (1, 7)
+        and dst0["width"] == 4
+    ):
+        src_bit = _slot_bit_offset(cur)
+        s1, d1, s2, d2 = seq[p + 2], seq[p + 3], seq[p + 4], seq[p + 5]
+        if (
+            s1["op"] == 0x10
+            and s1["area"] == cur["area"]
+            and s1["mode"] == cur["mode"]
+            and s1["width"] == 4
+            and _slot_bit_offset(s1) == src_bit + 32
+            and _is_slot_store(d1, dst_area, dst_mode, 4, dst_bit + 32)
+            and s2["op"] == 0x10
+            and s2["area"] == cur["area"]
+            and s2["mode"] == cur["mode"]
+            and s2["width"] == 3
+            and _slot_bit_offset(s2) == src_bit + 64
+            and _is_slot_store(d2, dst_area, dst_mode, 3, dst_bit + 64)
+        ):
+            return p + 6, dst_bit, ("COPY_ANY", cur["area"], cur["mode"], src_bit, 0, 0)
+
+    return None
+
+
+def _resolve_mc7_pointer(
+    ptr_rec: tuple,
+    expected_type: str,
+    expected_bit_size: int,
+    binfo: dict,
+    block_idx: dict[tuple[str, int], dict],
+    smap: dict[tuple[int, int, int, int], str],
+    l2_idx: dict[tuple[int, int, int, int], str],
+    *,
+    lang: str = "EN",
+    cdb_swapped: bool = False,
+) -> str | None:
+    """Resolve one parsed 6-byte MC7 `POINTER` record to its symbolic or explicit `P#...` text."""
+    pkind = ptr_rec[0]
+    ptr_areas = PTR_AREA_DE if lang == "DE" else PTR_AREA_EN
+
+    def _pick_local(cands: list[tuple[str, str, int]]) -> str | None:
+        if not cands:
+            return None
+        if expected_type == "POINTER":
+            return f"#{cands[0][0]}"
+        for path, typ, sz in cands:
+            if typ == expected_type and (not expected_bit_size or sz == expected_bit_size):
+                return f"#{path}"
+        if expected_bit_size:
+            for path, _typ, sz in cands:
+                if sz == expected_bit_size:
+                    return f"#{path}"
+        return f"#{cands[0][0]}"
+
+    if pkind in ("AR2_DINO", "AR2_DBNO", "V1_DINO", "V1_DBNO"):
+        if pkind in ("V1_DINO", "V1_DBNO") and binfo.get("instance_mode") != 1:
+            return None
+        if (pkind in ("AR2_DBNO", "V1_DBNO")) != cdb_swapped:
+            return None
+        bit_off = ptr_rec[3]
+        picked = _pick_local(binfo["f_any"].get(bit_off, []))
+        if picked:
+            return picked
+        l2_addr = (bit_off >> 3) | ((bit_off & 7) << 16)
+        for w_try in (0, 1, 2, 3, 4, 5, 6):
+            l2n = l2_idx.get((0, 6, w_try, l2_addr))
+            if l2n:
+                return f"#{l2n}" if not l2n.startswith("#") else l2n
+        return None
+
+    if pkind == "COPY_PTR":
+        src_area, src_mode, src_bit = ptr_rec[1], ptr_rec[2], ptr_rec[3]
+        if src_area == 7 and src_mode == 1:
+            cands = binfo["t_any"].get(src_bit, [])
+            for path, typ, _sz in cands:
+                if typ in ("POINTER", expected_type):
+                    return f"#{path}"
+            return None
+        imode = binfo.get("instance_mode")
+        expected_area = 5 if cdb_swapped else 6
+        if src_area == expected_area and src_mode == imode:
+            cands = binfo["f_any"].get(src_bit, [])
+            for path, typ, _sz in cands:
+                if typ in ("POINTER", expected_type):
+                    return f"#{path}"
+        return None
+
+    # STATIC: ("STATIC", db_num, area_code, bit_off)
+    db_num, ac, bit_off = ptr_rec[1], ptr_rec[2], ptr_rec[3]
+    if db_num == 0 and ac in (6, 7):
+        picked = _pick_local(binfo["t_any"].get(bit_off, []))
+        if picked:
+            return picked
+        return f"P#L{bit_off >> 3}.{bit_off & 7}"
+    if db_num != 0 and ac == 4:
+        abs_ptr = f"P#DB{db_num}.DBX{bit_off >> 3}.{bit_off & 7}"
+        dinfo = block_idx.get(("DB", db_num))
+        if dinfo and dinfo["gate_ok"]:
+            cands = dinfo["f_any"].get(bit_off, [])
+            if cands:
+                db_sym = smap.get((5, 5, db_num, -1))
+                db_head = f'"{db_sym}"' if db_sym else f"DB{db_num}"
+                if expected_type == "POINTER":
+                    return f"{db_head}.{cands[0][0]}"
+                for path, typ, sz in cands:
+                    if typ == expected_type and (not expected_bit_size or sz == expected_bit_size):
+                        return f"{db_head}.{path}"
+                if expected_bit_size:
+                    for path, _typ, sz in cands:
+                        if sz == expected_bit_size:
+                            return f"{db_head}.{path}"
+        if dinfo and dinfo["mode"] in (10, 11) and not dinfo["gate_ok"]:
+            l2_addr = (bit_off >> 3) | ((bit_off & 7) << 16)
+            for area_try in (5, 10):
+                for w_try in (0, 1, 2, 3, 4, 6, 7):
+                    l2n = l2_idx.get((db_num, area_try, w_try, l2_addr))
+                    if l2n:
+                        return l2n
+        return abs_ptr
+    if db_num == 0 and ac in ptr_areas:
+        return f"P#{ptr_areas[ac]}{bit_off >> 3}.{bit_off & 7}"
+    return None
+
+
+def _resolve_mc7_any(
+    any_rec: tuple,
+    binfo: dict,
+    block_idx: dict[tuple[str, int], dict],
+    smap: dict[tuple[int, int, int, int], str],
+    l2_idx: dict[tuple[int, int, int, int], str],
+    *,
+    lang: str = "EN",
+    cdb_swapped: bool = False,
+) -> str | None:
+    """Resolve one parsed 10-byte MC7 `ANY` record to its symbolic or explicit `P#...` text."""
+    akind = any_rec[0]
+    if akind == "COPY_ANY":
+        src_area, src_mode, src_bit = any_rec[1], any_rec[2], any_rec[3]
+        if src_area == 7 and src_mode == 1:
+            for path, typ, sz in binfo["t_any"].get(src_bit, []):
+                if typ == "ANY" and sz == 80:
+                    return f"#{path}"
+            return None
+        imode = binfo.get("instance_mode")
+        expected_area = 5 if cdb_swapped else 6
+        if src_area == expected_area and src_mode == imode:
+            for path, typ, sz in binfo["f_any"].get(src_bit, []):
+                if typ == "ANY" and sz == 80:
+                    return f"#{path}"
+        return None
+
+    tc, rep, db_num, ac, bit_off = any_rec[1], any_rec[2], any_rec[3], any_rec[4], any_rec[5]
+    tname = ANY_TYPE_NAMES.get(tc)
+    if tname is None:
+        return None
+    elem_bits = ANY_TYPE_BITS.get(tc, 8)
+    tbits = elem_bits * rep
+    ptr_areas = PTR_AREA_DE if lang == "DE" else PTR_AREA_EN
+
+    def _any_matches_field(typ: str, sz: int) -> bool:
+        # STEP 7 compiles symbolic STRUCT/ARRAY/DATE_AND_TIME/STRING/BYTE variables
+        # into `W#16#1002` (`BYTE`, tc==2) with byte count `rep`, and scalar variables
+        # into `rep == 1` with their exact `TYPE_NAME_TO_TC[typ]`. Multi-element
+        # non-BYTE descriptors (e.g. `WORD 10` or `WORD 100`) are explicit `P#...`
+        # literals and must never be collapsed onto a same-sized `STRUCT`.
+        if sz != tbits:
+            return False
+        if tc == 2:
+            return True
+        return rep == 1 and TYPE_NAME_TO_TC.get(typ) == tc
+
+    if akind in ("AR2_DINO", "AR2_DBNO", "V1_DINO", "V1_DBNO"):
+        if akind in ("V1_DINO", "V1_DBNO") and binfo.get("instance_mode") != 1:
+            return None
+        if (akind in ("AR2_DBNO", "V1_DBNO")) != cdb_swapped:
+            return None
+        for path, typ, sz in binfo["f_any"].get(bit_off, []):
+            if _any_matches_field(typ, sz):
+                return f"#{path}"
+        if rep == 1 and tc in TC_TO_WIDTH:
+            ent = binfo["f_bit"].get((bit_off, TC_TO_WIDTH[tc]))
+            if ent:
+                return f"#{ent[0]}"
+        l2_addr = (bit_off >> 3) | ((bit_off & 7) << 16)
+        for w_try in (0, 1, 2, 3, 4, 5, 6, 7):
+            l2n = l2_idx.get((0, 6, w_try, l2_addr))
+            if l2n:
+                return f"#{l2n}" if not l2n.startswith("#") else l2n
+        return None
+
+    # STATIC: ("STATIC", tc, rep, db_num, ac, bit_off)
+    if db_num == 0 and ac in (6, 7):
+        for path, typ, sz in binfo["t_any"].get(bit_off, []):
+            if _any_matches_field(typ, sz):
+                return f"#{path}"
+        if rep == 1 and tc in TC_TO_WIDTH:
+            ent = binfo["t_bit"].get((bit_off, TC_TO_WIDTH[tc]))
+            if ent:
+                return f"#{ent[0]}"
+        return f"P#L{bit_off >> 3}.{bit_off & 7} {tname} {rep}"
+    if db_num != 0 and ac == 4:
+        abs_any = f"P#DB{db_num}.DBX{bit_off >> 3}.{bit_off & 7} {tname} {rep}"
+        dinfo = block_idx.get(("DB", db_num))
+        if dinfo and dinfo["gate_ok"]:
+            db_sym = smap.get((5, 5, db_num, -1))
+            db_head = f'"{db_sym}"' if db_sym else f"DB{db_num}"
+            for path, typ, sz in dinfo["f_any"].get(bit_off, []):
+                if _any_matches_field(typ, sz):
+                    return f"{db_head}.{path}"
+            return abs_any
+        if dinfo and dinfo["mode"] in (10, 11) and not dinfo["gate_ok"]:
+            l2_addr = (bit_off >> 3) | ((bit_off & 7) << 16)
+            for area_try in (5, 10):
+                for w_try in (0, 1, 2, 3, 4, 6, 7):
+                    l2n = l2_idx.get((db_num, area_try, w_try, l2_addr))
+                    if l2n:
+                        return l2n
+        return abs_any
+    if db_num == 0 and ac in ptr_areas:
+        return f"P#{ptr_areas[ac]}{bit_off >> 3}.{bit_off & 7} {tname} {rep}"
+    return None
+
+
+def _try_parse_unwrapped_inout_pre(seq: list[dict], p: int, binfo: dict) -> tuple[int, tuple[int, int, int], str] | None:
+    """Parse 7-insn unwrapped FB `IN_OUT STRUCT` member read into scratch `L` inside `BLD 1/7`."""
+    if p + 6 >= len(seq):
+        return None
+    i0, i1, i2, i3, i4, i5, i6 = seq[p : p + 7]
+    if not (
+        i0["op"] == 0x10 and i0["area"] == 6 and i0["width"] == 3 and i0["mode"] == 7
+        and i1["op"] == 0x11 and i1["area"] == 7 and i1["width"] == 3 and i1["mode"] == 1
+        and i2["op"] == 0x50 and i2["area"] == 5 and i2["width"] == 5 and i2["mode"] == 15 and i2["val_lo"] == i1["val_lo"]
+        and i3["op"] == 0x10 and i3["area"] == 6 and i3["width"] == 4 and i3["mode"] == 7 and i3["val_lo"] == i0["val_lo"] + 16
+        and i4["op"] == 0xF6
+        and i5["area"] == 11 and i5["mode"] == 4
+        and i6["area"] == 7 and i6["mode"] == 1 and i6["width"] == i5["width"]
+        and ((i5["op"] == 0x01 and i6["op"] == 0x09 and i5["width"] == 1)
+             or (i5["op"] == 0x10 and i6["op"] == 0x11 and i5["width"] in (2, 3, 4)))
+    ):
+        return None
+    io_entry = binfo.get("inout_sub", {}).get(i0["val_lo"])
+    if io_entry is None:
+        return None
+    _nm, sub_b, _sub_a = io_entry
+    ent = sub_b.get((i5["val_lo"], i5["width"]))
+    if ent is None:
+        return None
+    dst_key = (i6["val_lo"], i6["val_hi"] if i6["width"] == 1 else 0, i6["width"])
+    return p + 7, dst_key, f"#{ent[0]}"
+
+
+def _try_parse_unwrapped_inout_post(seq: list[dict], p: int, binfo: dict) -> tuple[int, tuple[int, int, int], str] | None:
+    """Parse 7-insn unwrapped FB `IN_OUT STRUCT` member write from scratch `L` inside `BLD 1/7`."""
+    if p + 6 >= len(seq):
+        return None
+    i0, i1, i2, i3, i4, i5, i6 = seq[p : p + 7]
+    if not (
+        i0["op"] == 0x10 and i0["area"] == 6 and i0["width"] == 3 and i0["mode"] == 7
+        and i1["op"] == 0x11 and i1["area"] == 7 and i1["width"] == 3 and i1["mode"] == 1
+        and i2["op"] == 0x50 and i2["area"] == 5 and i2["width"] == 5 and i2["mode"] == 15 and i2["val_lo"] == i1["val_lo"]
+        and i3["op"] == 0x10 and i3["area"] == 6 and i3["width"] == 4 and i3["mode"] == 7 and i3["val_lo"] == i0["val_lo"] + 16
+        and i4["op"] == 0xF6
+        and i5["area"] == 7 and i5["mode"] == 1
+        and i6["area"] == 11 and i6["mode"] == 4 and i6["width"] == i5["width"]
+        and ((i5["op"] == 0x01 and i6["op"] == 0x09 and i5["width"] == 1)
+             or (i5["op"] == 0x10 and i6["op"] == 0x11 and i5["width"] in (2, 3, 4)))
+    ):
+        return None
+    io_entry = binfo.get("inout_sub", {}).get(i0["val_lo"])
+    if io_entry is None:
+        return None
+    _nm, sub_b, _sub_a = io_entry
+    ent = sub_b.get((i6["val_lo"], i6["width"]))
+    if ent is None:
+        return None
+    src_key = (i5["val_lo"], i5["val_hi"] if i5["width"] == 1 else 0, i5["width"])
+    return p + 7, src_key, f"#{ent[0]}"
+
+
+def _try_parse_unwrapped_fc_param_pre(seq: list[dict], p: int, binfo: dict) -> tuple[int, tuple[int, int, int], str] | None:
+    """Parse 11-insn unwrapped FC complex parameter member read into scratch `L` (no `BLD 5`)."""
+    if p + 10 >= len(seq):
+        return None
+    i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10 = seq[p : p + 11]
+    if not (
+        i0["op"] == 0x11 and i0["area"] == 7 and i0["width"] == 4 and i0["mode"] == 1
+        and i1["op"] == 0x10 and i1["area"] == 10 and i1["width"] == 4 and i1["mode"] in (2, 3)
+        and i2["op"] == 0xF6
+        and i3["op"] == 0x10 and i3["area"] == 11 and i3["width"] == 3 and i3["mode"] == 4 and i3["val_lo"] == 0
+        and i4["op"] == 0x11 and i4["area"] == 7 and i4["width"] == 3 and i4["mode"] == 1
+        and i5["op"] == 0x50 and i5["area"] == 5 and i5["width"] == 5 and i5["mode"] == 15 and i5["val_lo"] == i4["val_lo"]
+        and i6["op"] == 0x10 and i6["area"] == 11 and i6["width"] == 4 and i6["mode"] == 4 and i6["val_lo"] == 16
+        and i7["op"] == 0xF6
+        and i8["op"] == 0x10 and i8["area"] == 7 and i8["width"] == 4 and i8["mode"] == 1 and i8["val_lo"] == i0["val_lo"]
+        and i9["area"] == 11 and i9["mode"] == 4
+        and i10["area"] == 7 and i10["mode"] == 1 and i10["width"] == i9["width"]
+        and ((i9["op"] == 0x01 and i10["op"] == 0x09 and i9["width"] == 1)
+             or (i9["op"] == 0x10 and i10["op"] == 0x11 and i9["width"] in (2, 3, 4)))
+    ):
+        return None
+    pidx = i1["val_lo"] >> 1
+    ps_entry = binfo.get("param_sub", {}).get(pidx)
+    if ps_entry is None:
+        return None
+    _pnm, sub_b, _sub_a = ps_entry
+    ent = sub_b.get((i9["val_lo"], i9["width"]))
+    if ent is None:
+        return None
+    dst_key = (i10["val_lo"], i10["val_hi"] if i10["width"] == 1 else 0, i10["width"])
+    return p + 11, dst_key, f"#{ent[0]}"
+
+
+def _try_parse_unwrapped_fc_param_post(seq: list[dict], p: int, binfo: dict) -> tuple[int, tuple[int, int, int], str] | None:
+    """Parse 11-insn unwrapped FC complex parameter member write from scratch `L` (no `BLD 5`)."""
+    if p + 10 >= len(seq):
+        return None
+    i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10 = seq[p : p + 11]
+    if not (
+        i0["area"] == 7 and i0["mode"] == 1
+        and i1["op"] == 0x11 and i1["area"] == 7 and i1["width"] == 4 and i1["mode"] == 1
+        and i2["op"] == 0x10 and i2["area"] == 10 and i2["width"] == 4 and i2["mode"] in (2, 3)
+        and i3["op"] == 0xF6
+        and i4["op"] == 0x10 and i4["area"] == 11 and i4["width"] == 3 and i4["mode"] == 4 and i4["val_lo"] == 0
+        and i5["op"] == 0x11 and i5["area"] == 7 and i5["width"] == 3 and i5["mode"] == 1
+        and i6["op"] == 0x50 and i6["area"] == 5 and i6["width"] == 5 and i6["mode"] == 15 and i6["val_lo"] == i5["val_lo"]
+        and i7["op"] == 0x10 and i7["area"] == 11 and i7["width"] == 4 and i7["mode"] == 4 and i7["val_lo"] == 16
+        and i8["op"] == 0xF6
+        and i9["op"] == 0x10 and i9["area"] == 7 and i9["width"] == 4 and i9["mode"] == 1 and i9["val_lo"] == i1["val_lo"]
+        and i10["area"] == 11 and i10["mode"] == 4 and i10["width"] == i0["width"]
+        and ((i0["op"] == 0x01 and i10["op"] == 0x09 and i0["width"] == 1)
+             or (i0["op"] == 0x10 and i10["op"] == 0x11 and i0["width"] in (2, 3, 4)))
+    ):
+        return None
+    pidx = i2["val_lo"] >> 1
+    ps_entry = binfo.get("param_sub", {}).get(pidx)
+    if ps_entry is None:
+        return None
+    _pnm, sub_b, _sub_a = ps_entry
+    ent = sub_b.get((i10["val_lo"], i10["width"]))
+    if ent is None:
+        return None
+    src_key = (i0["val_lo"], i0["val_hi"] if i0["width"] == 1 else 0, i0["width"])
+    return p + 11, src_key, f"#{ent[0]}"
 
 
 def recover_mc7_fc_call(
@@ -1757,40 +2378,42 @@ def recover_mc7_fc_call(
     *,
     lang: str = "EN",
 ) -> dict | None:
-    """Recover all formal/actual pins of a closed `BLD 1` FC CALL directly from verified MC7.
+    """Recover all formal/actual pins of a closed `BLD 1` (`FC`) or `BLD 7` (`SFC`) CALL from MC7.
 
     Strict fail-closed contract:
-    - Requires `open_bld == 1`, `uc_area == 12` (`FC`), `nested_bld11 == 0`, no internal
-      jump labels, a live local callee SSB with exact 1-to-1 `formal_specs` count equal
-      to `len(env["params_700b"])`, and at least one parameter.
-    - Exhaustively parses every pre-UC scratch write into `L` and every post-UC copy out
-      of `L`. Any unrecognized instruction, conflicting `IN_OUT` pre/post target, or
-      unbound pin aborts and returns `None`.
+    - Requires `(open_bld == 1, close_bld == 2, uc_area == 12)` or `(open_bld == 7, close_bld == 8,
+      uc_area == 14)`, `nested_bld11 == 0`, no internal jump labels, a live local callee SSB with
+      exact 1-to-1 `formal_specs` count equal to `len(env["params_700b"])`, and at least one pin.
+    - Exhaustively parses every pre-UC scratch write into `L` (scalar, 6B `POINTER`/complex,
+      10B `ANY` static or AR2-dynamic, unwrapped `IN_OUT`/FC complex struct member accesses) and
+      every post-UC copy out of `L`. Any unrecognized instruction, unused scratch slot, conflicting
+      `IN_OUT` target, or unbound pin aborts and returns `None`.
     """
-    if (
-        not env.get("closed")
-        or env["open_bld"] != 1
-        or env["uc_area"] != 12
-        or env["uc_number"] is None
-        or env.get("nested_bld11", 0) != 0
+    ob = env.get("open_bld")
+    cb = env.get("close_bld")
+    ua = env.get("uc_area")
+    if not (
+        env.get("closed")
+        and ((ob == 1 and cb == 2 and ua == 12) or (ob == 7 and cb == 8 and ua == 14))
+        and env["uc_number"] is not None
+        and env.get("nested_bld11", 0) == 0
     ):
         return None
     pointers = env.get("params_700b") or []
     if not pointers:
         return None
-    callee_key = ("FC", env["uc_number"])
+    ckind = CALL_KIND_BY_AREA[ua]
+    callee_key = (ckind, env["uc_number"])
     cinfo = block_idx.get(callee_key)
     formal_specs = cinfo.get("formal_specs", []) if cinfo else []
     if not formal_specs or len(formal_specs) != len(pointers):
         return None
 
     seq = net[env["start_idx"] : env["end_idx"] + 1]
-    if len(seq) < 4 or any("auto_label" in ins for ins in seq[1:]):
+    if len(seq) < 3 or any("auto_label" in ins for ins in seq[1:]):
         return None
-    # seq[0] = BLD 1, seq[1] = '= Lx.0' (RLO save), seq[-1] = BLD 2
-    if seq[0]["op"] != 0x8E or seq[0]["val_lo"] != 1 or seq[-1]["op"] != 0x8E or seq[-1]["val_lo"] != 2:
-        return None
-    if not (seq[1]["op"] == 0x09 and seq[1]["area"] == 7 and seq[1]["width"] == 1 and seq[1]["mode"] == 1):
+    # seq[0] = BLD 1/7, optional seq[1] = '= Lx.0' (RLO save; omitted in CODE_VERSION1), seq[-1] = BLD 2/8
+    if seq[0]["op"] != 0x8E or seq[0]["val_lo"] != ob or seq[-1]["op"] != 0x8E or seq[-1]["val_lo"] != cb:
         return None
 
     uc_positions = [idx for idx, ins in enumerate(seq) if ins["op"] == 0x40]
@@ -1798,10 +2421,20 @@ def recover_mc7_fc_call(
         return None
     uc_idx = uc_positions[0]
 
-    # When an FB calls an FC via BLD 1..2, STEP 7 wraps the call with balanced
-    # `TAR2 LD<save>` right after `= Lx.0` and `LAR2 LD<save>` right after `UC FC`.
-    pre_start = 2
+    pre_start = 1
+    if (
+        pre_start < uc_idx
+        and seq[pre_start]["op"] == 0x09
+        and seq[pre_start]["area"] == 7
+        and seq[pre_start]["width"] == 1
+        and seq[pre_start]["mode"] == 1
+    ):
+        pre_start = 2
+
+    # When an FB calls an FC/SFC via BLD 1/7, STEP 7 wraps the call with balanced
+    # `TAR2 LD<save>` right after `= Lx.0` and `LAR2 LD<save>` right after `UC`.
     post_start = uc_idx + 1
+    save_ld: int | None = None
     if (
         pre_start < uc_idx
         and post_start < len(seq) - 1
@@ -1815,14 +2448,84 @@ def recover_mc7_fc_call(
         and seq[post_start]["mode"] == 1
         and seq[pre_start]["val_lo"] == seq[post_start]["val_lo"]
     ):
+        save_ld = seq[pre_start]["val_lo"]
         pre_start += 1
         post_start += 1
 
-    # Parse pre-UC assignments into scratch L slots: (byte, bit, width) -> ("BOOL_LIT", bool) | ("INS", ins)
+    # Expected scratch L bit offsets for 10B ANY and 6B POINTER/complex formals.
+    expected_any_bits: set[int] = set()
+    expected_ptr_bits: set[int] = set()
+    for spec, desc in zip(formal_specs, pointers):
+        if desc["kind"] == "area_pointer" and desc["area_byte"] == 0x87 and desc["bit"] == 0:
+            if spec["type"] == "ANY":
+                expected_any_bits.add(desc["byte"] * 8)
+            elif spec["width"] is None or spec["inout_pointer"]:
+                expected_ptr_bits.add(desc["byte"] * 8)
+
+    # Parse pre-UC assignments into scratch L slots:
+    # - pre_writes[(byte, bit, width)] = ("BOOL_LIT", bool) | ("INS", ins) | ("TEXT", str)
+    # - pre_anys[bit_off] = any_rec
+    # - pre_ptrs[bit_off] = ptr_rec
     pre_writes: dict[tuple[int, int, int], tuple[str, object]] = {}
-    pre_seq = fold_opn_db_with_flags(reduce_param_macros(seq[pre_start:uc_idx]))
+    pre_anys: dict[int, tuple] = {}
+    pre_ptrs: dict[int, tuple] = {}
+    pre_seq = fold_opn_db_with_flags(_fold_call_large_ar2(reduce_param_macros(seq[pre_start:uc_idx]), save_ld))
     p = 0
     while p < len(pre_seq):
+        if expected_any_bits:
+            parsed_any = _try_parse_mc7_any_write(
+                pre_seq,
+                p,
+                dst_area=7,
+                dst_mode=1,
+                save_ld=save_ld,
+                allow_dbno_ops=frozenset({0xDE}),
+                expected_bits=expected_any_bits,
+            )
+            if parsed_any is not None:
+                next_p, abit, arec = parsed_any
+                if abit in pre_anys:
+                    return None
+                pre_anys[abit] = arec
+                p = next_p
+                continue
+
+        if expected_ptr_bits:
+            parsed_ptr = _try_parse_mc7_ptr_write(
+                pre_seq,
+                p,
+                dst_area=7,
+                dst_mode=1,
+                save_ld=save_ld,
+                allow_dbno_ops=frozenset({0xDE}),
+                expected_bits=expected_ptr_bits,
+            )
+            if parsed_ptr is not None:
+                next_p, pbit, prec = parsed_ptr
+                if pbit in pre_ptrs:
+                    return None
+                pre_ptrs[pbit] = prec
+                p = next_p
+                continue
+
+        parsed_io = _try_parse_unwrapped_inout_pre(pre_seq, p, binfo)
+        if parsed_io is not None:
+            next_p, key, txt = parsed_io
+            if key in pre_writes:
+                return None
+            pre_writes[key] = ("TEXT", txt)
+            p = next_p
+            continue
+
+        parsed_fp = _try_parse_unwrapped_fc_param_pre(pre_seq, p, binfo)
+        if parsed_fp is not None:
+            next_p, key, txt = parsed_fp
+            if key in pre_writes:
+                return None
+            pre_writes[key] = ("TEXT", txt)
+            p = next_p
+            continue
+
         cur = pre_seq[p]
         if p + 1 >= len(pre_seq):
             return None
@@ -1853,11 +2556,29 @@ def recover_mc7_fc_call(
             continue
         return None
 
-    # Parse post-UC copies out of scratch L slots: (byte, bit, width) -> dest_ins
-    post_reads: dict[tuple[int, int, int], dict] = {}
-    post_seq = fold_opn_db_with_flags(reduce_param_macros(seq[post_start:-1]))
+    # Parse post-UC copies out of scratch L slots: (byte, bit, width) -> ("INS", ins) | ("TEXT", str)
+    post_reads: dict[tuple[int, int, int], tuple[str, object]] = {}
+    post_seq = fold_opn_db_with_flags(_fold_call_large_ar2(reduce_param_macros(seq[post_start:-1]), save_ld))
     p = 0
     while p < len(post_seq):
+        parsed_io = _try_parse_unwrapped_inout_post(post_seq, p, binfo)
+        if parsed_io is not None:
+            next_p, key, txt = parsed_io
+            if key in post_reads:
+                return None
+            post_reads[key] = ("TEXT", txt)
+            p = next_p
+            continue
+
+        parsed_fp = _try_parse_unwrapped_fc_param_post(post_seq, p, binfo)
+        if parsed_fp is not None:
+            next_p, key, txt = parsed_fp
+            if key in post_reads:
+                return None
+            post_reads[key] = ("TEXT", txt)
+            p = next_p
+            continue
+
         cur = post_seq[p]
         if p + 1 >= len(post_seq):
             return None
@@ -1867,7 +2588,7 @@ def recover_mc7_fc_call(
             key = (cur["val_lo"], cur["val_hi"], 1)
             if key in post_reads:
                 return None
-            post_reads[key] = nxt
+            post_reads[key] = ("INS", nxt)
             p += 2
             continue
         # Scalar copy-out: L LB/LW/LD x; T <dest>
@@ -1875,23 +2596,79 @@ def recover_mc7_fc_call(
             key = (cur["val_lo"], 0, cur["width"])
             if key in post_reads:
                 return None
-            post_reads[key] = nxt
+            post_reads[key] = ("INS", nxt)
             p += 2
             continue
         return None
 
     used_pre: set[tuple[int, int, int]] = set()
     used_post: set[tuple[int, int, int]] = set()
+    used_anys: set[int] = set()
+    used_ptrs: set[int] = set()
     params_out: list[dict] = []
+
+    def _resolve_post_entry(ent: tuple[str, object], expected_type: str) -> str | None:
+        if ent[0] == "TEXT":
+            return ent[1]
+        return _resolve_mc7_scalar_value(ent[1], expected_type, binfo, block_idx, smap, l2_idx, lang=lang)
 
     for spec, desc in zip(formal_specs, pointers):
         sec = spec["section"]
         ftype = spec["type"]
         fw = spec["width"]
-        if fw is None:
-            return None
         actual_text: str | None = None
         actual_ins: dict | None = None
+
+        # Complex / ANY / POINTER formal parameters (passed by 10B ANY or 6B POINTER in L, or direct TEMP)
+        if fw is None or spec["inout_pointer"]:
+            if desc["kind"] != "area_pointer" or desc["area_byte"] != 0x87 or desc["bit"] != 0:
+                return None
+            lbit = desc["byte"] * 8
+            if ftype == "ANY":
+                if lbit in pre_anys:
+                    actual_text = _resolve_mc7_any(
+                        pre_anys[lbit], binfo, block_idx, smap, l2_idx, lang=lang
+                    )
+                    used_anys.add(lbit)
+                else:
+                    # Direct TEMP ANY variable in caller's L stack (e.g. VS14 FC125 DR := #TEMP23)
+                    for path, typ, sz in binfo["t_any"].get(lbit, []):
+                        if typ == "ANY" and sz == 80:
+                            actual_text = f"#{path}"
+                            break
+            else:
+                if lbit in pre_ptrs:
+                    actual_text = _resolve_mc7_pointer(
+                        pre_ptrs[lbit],
+                        ftype,
+                        spec["bit_size"],
+                        binfo,
+                        block_idx,
+                        smap,
+                        l2_idx,
+                        lang=lang,
+                    )
+                    used_ptrs.add(lbit)
+                else:
+                    # Direct TEMP POINTER/complex variable in caller's L stack
+                    for path, typ, sz in binfo["t_any"].get(lbit, []):
+                        if typ == ftype and (not spec["bit_size"] or sz == spec["bit_size"]):
+                            actual_text = f"#{path}"
+                            break
+            if not actual_text:
+                return None
+            params_out.append({
+                "formal": spec["name"],
+                "list1_name": spec["name"],
+                "renamed_by_live_ssb": False,
+                "actual": actual_text,
+                "actual_source": "MC7_RECOVERED",
+                "actual_kind": "mc7_recovered",
+                "actual_area": None,
+                "actual_type_code": None,
+            })
+            continue
+
         if desc["kind"] == "typed_number":
             num = desc["number"]
             area_map = {"TIMER": 8, "COUNTER": 9, "BLOCK_DB": 5, "BLOCK_FC": 12, "BLOCK_FB": 13}
@@ -1921,10 +2698,13 @@ def recover_mc7_fc_call(
                     if sec != "IN_OUT":
                         return None
                     kind_p, val_p = pre_writes[skey_l]
-                    if kind_p != "INS":
+                    if kind_p == "TEXT":
+                        src_txt = val_p
+                    elif kind_p == "INS":
+                        src_txt = _resolve_mc7_scalar_value(val_p, ftype, binfo, block_idx, smap, l2_idx, lang=lang)
+                    else:
                         return None
-                    src_txt = _resolve_mc7_scalar_value(val_p, ftype, binfo, block_idx, smap, l2_idx, lang=lang)
-                    dst_txt = _resolve_mc7_scalar_value(post_reads[skey_l], ftype, binfo, block_idx, smap, l2_idx, lang=lang)
+                    dst_txt = _resolve_post_entry(post_reads[skey_l], ftype)
                     if not src_txt or src_txt != dst_txt:
                         return None
                     actual_text = src_txt
@@ -1938,6 +2718,8 @@ def recover_mc7_fc_call(
                         if ftype != "BOOL":
                             return None
                         actual_text = "TRUE" if val_p else "FALSE"
+                    elif kind_p == "TEXT":
+                        actual_text = val_p
                     else:
                         actual_ins = val_p
                         actual_text = _resolve_mc7_scalar_value(val_p, ftype, binfo, block_idx, smap, l2_idx, lang=lang)
@@ -1945,7 +2727,7 @@ def recover_mc7_fc_call(
                 elif has_post:
                     if sec not in ("OUT", "RET_VAL", "IN_OUT"):
                         return None
-                    actual_text = _resolve_mc7_scalar_value(post_reads[skey_l], ftype, binfo, block_idx, smap, l2_idx, lang=lang)
+                    actual_text = _resolve_post_entry(post_reads[skey_l], ftype)
                     used_post.add(skey_l)
                 else:
                     # Direct TEMP variable in caller's L stack (never touched by envelope scratch).
@@ -1992,11 +2774,16 @@ def recover_mc7_fc_call(
             **_mc7_actual_meta(actual_ins, ftype),
         })
 
-    if used_pre != set(pre_writes) or used_post != set(post_reads):
+    if (
+        used_pre != set(pre_writes)
+        or used_post != set(post_reads)
+        or used_anys != set(pre_anys)
+        or used_ptrs != set(pre_ptrs)
+    ):
         return None
 
-    sym = smap.get((12, 5, env["uc_number"], -1))
-    callee = f'"{sym}"' if sym else f"FC{env['uc_number']}"
+    sym = smap.get((ua, 5, env["uc_number"], -1))
+    callee = f'"{sym}"' if sym else f"{ckind}{env['uc_number']}"
     obj = {
         "source": "mc7_recovered",
         "callee": callee,
@@ -2012,6 +2799,138 @@ def recover_mc7_fc_call(
     return obj
 
 
+def _try_parse_nested_bld11(
+    seq: list[dict],
+    p: int,
+    *,
+    is_post: bool,
+    is_multi: bool,
+    inst_db: int | None,
+    base_bit: int,
+    save_ld: int,
+    complex_spec_by_rel_bit: dict[int, dict],
+    binfo: dict,
+    block_idx: dict[tuple[str, int], dict],
+    smap: dict[tuple[int, int, int, int], str],
+    l2_idx: dict[tuple[int, int, int, int], str],
+    lang: str,
+) -> tuple[int, int, str] | None:
+    """Parse one nested `BLD 11 ... UC SFC 20` complex IN/OUT copy inside an FB/SFB CALL envelope."""
+    n = len(seq)
+    if p >= n or seq[p]["op"] != 0x8E or seq[p]["val_lo"] != 11:
+        return None
+    q = p + 1
+    stw_lw: int | None = None
+    if (
+        q + 1 < n
+        and seq[q]["op"] == 0xD1  # L STW
+        and seq[q + 1]["op"] == 0x11
+        and seq[q + 1]["area"] == 7
+        and seq[q + 1]["width"] == 3
+        and seq[q + 1]["mode"] == 1
+    ):
+        stw_lw = seq[q + 1]["val_lo"]
+        q += 2
+
+    a1 = _try_parse_mc7_any_write(
+        seq,
+        q,
+        dst_area=7,
+        dst_mode=1,
+        save_ld=save_ld,
+        allow_dbno_ops=frozenset({0xDD, 0xDE}),
+        expected_bits=None,
+        allow_copy=False,
+    )
+    if a1 is None:
+        return None
+    q, a1_bit, a1_rec = a1
+
+    a2 = _try_parse_mc7_any_write(
+        seq,
+        q,
+        dst_area=7,
+        dst_mode=1,
+        save_ld=save_ld,
+        allow_dbno_ops=frozenset({0xDD, 0xDE}),
+        expected_bits=None,
+        allow_copy=False,
+    )
+    if a2 is None:
+        return None
+    q, a2_bit, a2_rec = a2
+
+    if q >= n:
+        return None
+    uc_ins = seq[q]
+    if not (
+        uc_ins["op"] == 0x40
+        and uc_ins["area"] == 14
+        and uc_ins["val_lo"] == 20
+        and uc_ins.get("call_params") is not None
+        and len(uc_ins["call_params"]) == 3
+    ):
+        return None
+    d_src, d_ret, d_dst = (decode_700b_descriptor(w) for w in uc_ins["call_params"])
+    if any(d["kind"] != "area_pointer" or d["area_byte"] != 0x87 or d["bit"] != 0 for d in (d_src, d_ret, d_dst)):
+        return None
+    any_by_bit = {a1_bit: a1_rec, a2_bit: a2_rec}
+    src_lbit = d_src["byte"] * 8
+    dst_lbit = d_dst["byte"] * 8
+    if src_lbit not in any_by_bit or dst_lbit not in any_by_bit or src_lbit == dst_lbit:
+        return None
+    src_any = any_by_bit[src_lbit]
+    dst_any = any_by_bit[dst_lbit]
+    q += 1
+
+    if stw_lw is not None:
+        if not (
+            q + 1 < n
+            and seq[q]["op"] == 0x10
+            and seq[q]["area"] == 7
+            and seq[q]["width"] == 3
+            and seq[q]["mode"] == 1
+            and seq[q]["val_lo"] == stw_lw
+            and seq[q + 1]["op"] == 0xEC  # T STW
+        ):
+            return None
+        q += 2
+
+    callee_any, caller_any = (src_any, dst_any) if is_post else (dst_any, src_any)
+    ckind_a, tc_c, rep_c, db_c, ac_c, bit_c = callee_any
+    if is_multi:
+        if ckind_a != "AR2_DINO" or bit_c < base_bit:
+            return None
+        rel_bit = bit_c - base_bit
+    else:
+        if ckind_a == "AR2_DINO":
+            rel_bit = bit_c
+        elif ckind_a == "STATIC" and db_c == inst_db and ac_c == 4:
+            rel_bit = bit_c
+        else:
+            return None
+
+    spec = complex_spec_by_rel_bit.get(rel_bit)
+    expected_sec = "OUT" if is_post else "IN"
+    if (
+        spec is None
+        or spec["section"] != expected_sec
+        or ANY_TYPE_BITS.get(tc_c, 0) * rep_c != spec["bit_size"]
+    ):
+        return None
+
+    # Caller side ANY inside CDB-swapped FB call: AR2_DBNO addresses caller's FB instance;
+    # AR2_DINO addresses callee's DI and must never be resolved as caller's field.
+    if caller_any[0] == "AR2_DINO":
+        return None
+    val_txt = _resolve_mc7_any(
+        caller_any, binfo, block_idx, smap, l2_idx, lang=lang, cdb_swapped=True
+    )
+    if not val_txt:
+        return None
+    return q, rel_bit, val_txt
+
+
 def recover_mc7_fb_call(
     net: list[dict],
     env: dict,
@@ -2022,88 +2941,275 @@ def recover_mc7_fb_call(
     *,
     lang: str = "EN",
 ) -> dict | None:
-    """Recover connected formal/actual pins of a closed `BLD 3` FB CALL directly from verified MC7.
+    """Recover connected formal/actual pins of a closed FB/SFB/multi-instance CALL from MC7.
 
     Strict fail-closed contract:
-    - Requires `open_bld == 3`, `uc_area == 13` (`FB`), valid `opn_di`, `nested_bld11 == 0`,
-      no internal jump labels, and live local callee `FB` `formal_specs`.
-    - Verifies the canonical `BLD 3; = Lx.0; CDB; OPN DI<db>; TAR2 LDy; <pre>; LAR2 P#DBX0.0;
-      UC FB<n>; LAR2 LDy; <post>; CDB; BLD 4` envelope structure and exhaustively parses every
-      pre-UC `DI` write (`IN`/`IN_OUT`) and post-UC `DI` read (`OUT`/`IN_OUT`).
-    - Emits connected pins in callee SSB declaration order (omitting disconnected pins).
-      Any unrecognized instruction or conflicting `IN_OUT` pre/post operand returns `None`.
+    - Supports direct instance `BLD 3..4` (`FB`) and `BLD 9..10` (`SFB`) (standard and
+      `CODE_VERSION1` prologues), plus multi-instance `BLD 14..15` (`FB`) and `BLD 16..17` (`SFB`).
+    - Verifies the exact envelope prologue/epilogue, AR2 save/restore slot `save_ld`, and
+      (for multi-instance) exact `(base_bit, kind, number)` resolution in `binfo["multi_inst_names"]`.
+    - Exhaustively parses every pre-UC DI write (`IN`/`IN_OUT` scalar, 6B `POINTER`/`IN_OUT`,
+      10B `ANY` literal or copy, nested `BLD 11 ... UC SFC 20` complex copy-in) and post-UC DI read
+      (`OUT`/`IN_OUT` scalar, nested `BLD 11 ... UC SFC 20` complex copy-out).
+    - Emits connected pins in callee SSB declaration order. Any unrecognized instruction,
+      conflicting `IN_OUT` pre/post operand, or unresolved multi-instance name returns `None`.
     """
-    if (
-        not env.get("closed")
-        or env["open_bld"] != 3
-        or env["uc_area"] != 13
-        or env["uc_number"] is None
-        or env.get("opn_di") is None
-        or env.get("nested_bld11", 0) != 0
-    ):
+    ob = env.get("open_bld")
+    cb = env.get("close_bld")
+    ua = env.get("uc_area")
+    if not env.get("closed") or env["uc_number"] is None:
         return None
-    callee_key = ("FB", env["uc_number"])
+
+    is_direct = (ob == 3 and cb == 4 and ua == 13) or (ob == 9 and cb == 10 and ua == 15)
+    is_multi = (ob == 14 and cb == 15 and ua == 13) or (ob == 16 and cb == 17 and ua == 15)
+    if not (is_direct or is_multi):
+        return None
+    if is_direct and env.get("opn_di") is None:
+        return None
+
+    ckind = CALL_KIND_BY_AREA[ua]
+    callee_key = (ckind, env["uc_number"])
     cinfo = block_idx.get(callee_key)
-    formal_specs = cinfo.get("formal_specs", []) if cinfo else []
-    if not formal_specs:
+    if not cinfo:
+        return None
+    formal_specs = cinfo.get("formal_specs", [])
+    # Direct 0-param FB/SFB envelopes are handled by `_is_verified_zero_param_call`
+    # (preserving `bytecode_fallback` source), whereas multi-instance 0-param calls
+    # require `#inst_name` recovery here.
+    if is_direct and not formal_specs:
         return None
 
     seq = net[env["start_idx"] : env["end_idx"] + 1]
-    if len(seq) < 10 or any("auto_label" in ins for ins in seq[1:]):
+    if len(seq) < 9 or any("auto_label" in ins for ins in seq[1:]):
         return None
-    inst_db = env["opn_di"]
-    # Verify exact prologue and epilogue of `BLD 3 ... BLD 4`.
-    if not (
-        seq[0]["op"] == 0x8E and seq[0]["val_lo"] == 3
-        and seq[1]["op"] == 0x09 and seq[1]["area"] == 7 and seq[1]["width"] == 1 and seq[1]["mode"] == 1
-        and seq[2]["raw_hex"] == "fb7c"  # CDB
-        and seq[3]["op"] == 0x50 and seq[3]["area"] == 6 and seq[3]["val_lo"] == inst_db
-        and seq[4]["op"] == 0x15 and seq[4]["area"] == 7 and seq[4]["width"] == 4
-        and seq[-2]["raw_hex"] == "fb7c"  # CDB
-        and seq[-1]["op"] == 0x8E and seq[-1]["val_lo"] == 4
-    ):
+    if seq[0]["op"] != 0x8E or seq[0]["val_lo"] != ob or seq[-1]["op"] != 0x8E or seq[-1]["val_lo"] != cb:
         return None
-    save_ld = seq[4]["val_lo"]
+    if seq[-2]["raw_hex"] != "fb7c":  # CDB
+        return None
 
-    uc_positions = [idx for idx, ins in enumerate(seq) if ins["op"] == 0x40]
-    if len(uc_positions) != 1:
+    # Locate the unique outer UC instruction (skipping nested `BLD 11 ... UC SFC 20`).
+    outer_uc_positions: list[int] = []
+    in_b11 = False
+    for idx, ins in enumerate(seq):
+        if ins["op"] == 0x8E and ins["val_lo"] == 11:
+            in_b11 = True
+            continue
+        if in_b11:
+            if ins["op"] == 0x40:
+                in_b11 = False
+            continue
+        if ins["op"] == 0x40:
+            outer_uc_positions.append(idx)
+    if len(outer_uc_positions) != 1 or in_b11:
         return None
-    uc_idx = uc_positions[0]
-    if uc_idx < 6 or uc_idx + 2 >= len(seq) - 1:
-        return None
-    if not (
-        seq[uc_idx - 1]["raw_hex"] == "fe0b84000000"  # LAR2 P#DBX0.0
-        and seq[uc_idx + 1]["op"] == 0x13
-        and seq[uc_idx + 1]["area"] == 7
-        and seq[uc_idx + 1]["width"] == 4
-        and seq[uc_idx + 1]["val_lo"] == save_ld
-    ):
-        return None
+    uc_idx = outer_uc_positions[0]
+
+    inst_db: int | None = None
+    dino_lw: int | None = None
+    save_ld: int = 0
+    base_bit: int = 0
+    target_di_mode: int = 1
+
+    if is_direct:
+        inst_db = env["opn_di"]
+        target_di_mode = 1
+        # Standard prologue: BLD 3/9; = Lx.0; CDB; OPN DI<db>; TAR2 LD<s>; <pre>; LAR2 P#DBX0.0; UC; LAR2 LD<s>
+        if (
+            len(seq) >= 10
+            and seq[1]["op"] == 0x09 and seq[1]["area"] == 7 and seq[1]["width"] == 1 and seq[1]["mode"] == 1
+            and seq[2]["raw_hex"] == "fb7c"
+            and seq[3]["op"] == 0x50 and seq[3]["area"] == 6 and seq[3]["mode"] == 1 and seq[3]["val_lo"] == inst_db
+            and seq[4]["op"] == 0x15 and seq[4]["area"] == 7 and seq[4]["width"] == 4 and seq[4]["mode"] == 1
+            and uc_idx >= 6
+            and seq[uc_idx - 1]["raw_hex"] == "fe0b84000000"  # LAR2 P#DBX0.0
+            and uc_idx + 1 < len(seq) - 2
+            and seq[uc_idx + 1]["op"] == 0x13 and seq[uc_idx + 1]["area"] == 7 and seq[uc_idx + 1]["width"] == 4
+            and seq[uc_idx + 1]["mode"] == 1 and seq[uc_idx + 1]["val_lo"] == seq[4]["val_lo"]
+        ):
+            save_ld = seq[4]["val_lo"]
+            pre_slice = seq[5 : uc_idx - 1]
+            post_slice = seq[uc_idx + 2 : -2]
+        # CODE_VERSION1 prologue: BLD 3/9; CDB; OPN DI<db>; <pre>; TAR2 LD<s>; LAR2 P#DBX0.0; UC; LAR2 LD<s>
+        elif (
+            seq[1]["raw_hex"] == "fb7c"
+            and seq[2]["op"] == 0x50 and seq[2]["area"] == 6 and seq[2]["mode"] == 1 and seq[2]["val_lo"] == inst_db
+            and uc_idx >= 5
+            and seq[uc_idx - 2]["op"] == 0x15 and seq[uc_idx - 2]["area"] == 7 and seq[uc_idx - 2]["width"] == 4
+            and seq[uc_idx - 2]["mode"] == 1
+            and seq[uc_idx - 1]["raw_hex"] == "fe0b84000000"  # LAR2 P#DBX0.0
+            and uc_idx + 1 < len(seq) - 2
+            and seq[uc_idx + 1]["op"] == 0x13 and seq[uc_idx + 1]["area"] == 7 and seq[uc_idx + 1]["width"] == 4
+            and seq[uc_idx + 1]["mode"] == 1 and seq[uc_idx + 1]["val_lo"] == seq[uc_idx - 2]["val_lo"]
+        ):
+            save_ld = seq[uc_idx - 2]["val_lo"]
+            pre_slice = seq[3 : uc_idx - 2]
+            post_slice = seq[uc_idx + 2 : -2]
+        else:
+            return None
+    else:
+        # Multi-instance BLD 14/16:
+        # BLD 14/16; = Lx.0; L DINO; T LW<dino>; CDB; OPN DI[LW<dino>]; TAR2 LD<s>;
+        # <pre>; [+AR2 P#...]+; UC; LAR2 LD<s>; <post>; CDB; BLD 15/17
+        target_di_mode = 7
+        if not (
+            len(seq) >= 12
+            and seq[1]["op"] == 0x09 and seq[1]["area"] == 7 and seq[1]["width"] == 1 and seq[1]["mode"] == 1
+            and seq[2]["op"] == 0xDE  # L DINO
+            and seq[3]["op"] == 0x11 and seq[3]["area"] == 7 and seq[3]["width"] == 3 and seq[3]["mode"] == 1
+            and seq[4]["raw_hex"] == "fb7c"  # CDB
+            and seq[5]["op"] == 0x50 and seq[5]["area"] == 6 and seq[5]["mode"] == 15 and seq[5]["val_lo"] == seq[3]["val_lo"]
+            and seq[6]["op"] == 0x15 and seq[6]["area"] == 7 and seq[6]["width"] == 4 and seq[6]["mode"] == 1
+            and uc_idx >= 8
+            and uc_idx + 1 < len(seq) - 2
+            and seq[uc_idx + 1]["op"] == 0x13 and seq[uc_idx + 1]["area"] == 7 and seq[uc_idx + 1]["width"] == 4
+            and seq[uc_idx + 1]["mode"] == 1 and seq[uc_idx + 1]["val_lo"] == seq[6]["val_lo"]
+        ):
+            return None
+        dino_lw = seq[3]["val_lo"]
+        save_ld = seq[6]["val_lo"]
+        # Collect one or more trailing `+AR2 P#...` instructions immediately preceding outer UC.
+        ar2_start = uc_idx
+        base_bit = 0
+        while ar2_start > 7 and seq[ar2_start - 1]["op"] == 0x90:
+            ar2_start -= 1
+            base_bit += seq[ar2_start]["val_lo"]
+        if ar2_start == uc_idx:
+            return None
+        mi_name = binfo.get("multi_inst_names", {}).get((base_bit, ckind, env["uc_number"]))
+        if not mi_name:
+            return None
+        pre_slice = seq[7:ar2_start]
+        post_slice = seq[uc_idx + 2 : -2]
+
+    def _is_restore_di(ins: dict) -> bool:
+        if is_direct:
+            return ins["op"] == 0x50 and ins["area"] == 6 and ins["mode"] == 1 and ins["val_lo"] == inst_db
+        return ins["op"] == 0x50 and ins["area"] == 6 and ins["mode"] == 15 and ins["val_lo"] == dino_lw
 
     spec_by_di: dict[tuple[int, int], dict] = {}
+    any_spec_by_abs_bit: dict[int, dict] = {}
+    ptr_spec_by_abs_bit: dict[int, dict] = {}
+    complex_spec_by_rel_bit: dict[int, dict] = {}
     for spec in formal_specs:
-        if spec["inout_pointer"] or spec["width"] is None:
-            continue
-        spec_by_di[(spec["bit_offset"], spec["width"])] = spec
+        abs_bit = base_bit + spec["bit_offset"]
+        if spec["type"] == "ANY":
+            any_spec_by_abs_bit[abs_bit] = spec
+        elif spec["inout_pointer"] or spec["type"] == "POINTER":
+            ptr_spec_by_abs_bit[abs_bit] = spec
+        elif spec["width"] is None:
+            complex_spec_by_rel_bit[spec["bit_offset"]] = spec
+        else:
+            spec_by_di[(abs_bit, spec["width"])] = spec
 
-    # Parse pre-UC assignments into instance DI: (bit_off, width) -> (actual_text, src_ins_or_None)
+    any_expected_bits = set(any_spec_by_abs_bit)
+    ptr_expected_bits = set(ptr_spec_by_abs_bit)
+
+    # Fold large-offset `[+AR2 P#...]+; <OP> DB*/DI*[AR2,...]; LAR2 LD<save_ld>`
+    # sequences in pre/post slices (outside nested `BLD 11`).
+    pre_slice = _fold_call_large_ar2(pre_slice, save_ld)
+    post_slice = _fold_call_large_ar2(post_slice, save_ld)
+
+    # Parse pre-UC assignments into instance DI
     pre_vals: dict[tuple[int, int], tuple[str, dict | None]] = {}
-    pre_slice = seq[5 : uc_idx - 1]
+    pre_complex: dict[int, str] = {}  # spec["bit_offset"] -> actual_text
     p = 0
     while p < len(pre_slice):
         cur = pre_slice[p]
-        # Pattern 1: OPN DI<other_db>; A/L DI*; OPN DI<inst_db>; =/T DI*
+        # Pattern 0a: Nested `BLD 11 ... UC SFC 20` complex IN copy
+        if cur["op"] == 0x8E and cur["val_lo"] == 11:
+            parsed_b11 = _try_parse_nested_bld11(
+                pre_slice,
+                p,
+                is_post=False,
+                is_multi=is_multi,
+                inst_db=inst_db,
+                base_bit=base_bit,
+                save_ld=save_ld,
+                complex_spec_by_rel_bit=complex_spec_by_rel_bit,
+                binfo=binfo,
+                block_idx=block_idx,
+                smap=smap,
+                l2_idx=l2_idx,
+                lang=lang,
+            )
+            if parsed_b11 is None:
+                return None
+            next_p, rel_bit, val_txt = parsed_b11
+            if rel_bit in pre_complex:
+                return None
+            pre_complex[rel_bit] = val_txt
+            p = next_p
+            continue
+
+        # Pattern 0b: 10B ANY formal parameter (`IN`/`IN_OUT`/`OUT` written in `<pre>`)
+        if any_expected_bits:
+            parsed_any = _try_parse_mc7_any_write(
+                pre_slice,
+                p,
+                dst_area=6,
+                dst_mode=target_di_mode,
+                save_ld=save_ld,
+                allow_dbno_ops=frozenset({0xDD}),
+                expected_bits=any_expected_bits,
+            )
+            if parsed_any is not None:
+                next_p, abs_bit, arec = parsed_any
+                spec = any_spec_by_abs_bit[abs_bit]
+                if spec["bit_offset"] in pre_complex:
+                    return None
+                val_txt = _resolve_mc7_any(
+                    arec, binfo, block_idx, smap, l2_idx, lang=lang, cdb_swapped=True
+                )
+                if not val_txt:
+                    return None
+                pre_complex[spec["bit_offset"]] = val_txt
+                p = next_p
+                continue
+
+        # Pattern 0c: 6B POINTER / `IN_OUT` complex pointer (`IN`/`IN_OUT` written in `<pre>`)
+        if ptr_expected_bits:
+            parsed_ptr = _try_parse_mc7_ptr_write(
+                pre_slice,
+                p,
+                dst_area=6,
+                dst_mode=target_di_mode,
+                save_ld=save_ld,
+                allow_dbno_ops=frozenset({0xDD}),
+                expected_bits=ptr_expected_bits,
+            )
+            if parsed_ptr is not None:
+                next_p, abs_bit, prec = parsed_ptr
+                spec = ptr_spec_by_abs_bit[abs_bit]
+                if spec["bit_offset"] in pre_complex:
+                    return None
+                val_txt = _resolve_mc7_pointer(
+                    prec,
+                    spec["type"],
+                    spec["bit_size"],
+                    binfo,
+                    block_idx,
+                    smap,
+                    l2_idx,
+                    lang=lang,
+                    cdb_swapped=True,
+                )
+                if not val_txt:
+                    return None
+                pre_complex[spec["bit_offset"]] = val_txt
+                p = next_p
+                continue
+
+        # Pattern 1: OPN DI<other_db>; A/L DI*; <restore_di>; =/T DI*
         if (
             cur["op"] == 0x50
             and cur["area"] == 6
+            and cur["mode"] == 1
             and p + 3 < len(pre_slice)
             and pre_slice[p + 1]["area"] == 6
             and pre_slice[p + 1]["mode"] == 1
-            and pre_slice[p + 2]["op"] == 0x50
-            and pre_slice[p + 2]["area"] == 6
-            and pre_slice[p + 2]["val_lo"] == inst_db
+            and _is_restore_di(pre_slice[p + 2])
             and pre_slice[p + 3]["area"] == 6
-            and pre_slice[p + 3]["mode"] == 1
+            and pre_slice[p + 3]["mode"] == target_di_mode
         ):
             src_ins = pre_slice[p + 1]
             dst_ins = pre_slice[p + 3]
@@ -2113,7 +3219,7 @@ def recover_mc7_fb_call(
             ):
                 return None
             dw = dst_ins["width"]
-            dbit = dst_ins["val_lo"] * 8 + (dst_ins["val_hi"] if dw == 1 else 0)
+            dbit = _slot_bit_offset(dst_ins)
             spec = spec_by_di.get((dbit, dw))
             if spec is None or spec["section"] not in ("IN", "IN_OUT") or (dbit, dw) in pre_vals:
                 return None
@@ -2127,19 +3233,19 @@ def recover_mc7_fb_call(
         if p + 1 >= len(pre_slice):
             return None
         nxt = pre_slice[p + 1]
-        if nxt["area"] != 6 or nxt["mode"] != 1:
+        if nxt["area"] != 6 or nxt["mode"] != target_di_mode:
             return None
         dw = nxt["width"]
-        dbit = nxt["val_lo"] * 8 + (nxt["val_hi"] if dw == 1 else 0)
+        dbit = _slot_bit_offset(nxt)
         spec = spec_by_di.get((dbit, dw))
         if spec is None or spec["section"] not in ("IN", "IN_OUT") or (dbit, dw) in pre_vals:
             return None
-        # Pattern 2: SET (0xE7) / CLR (0xE9); = DIX b.bit
+        # Pattern 2: SET (0xE7) / CLR (0xE9); = DIX...
         if cur["op"] in (0xE7, 0xE9) and nxt["op"] == 0x09 and dw == 1 and spec["type"] == "BOOL":
             pre_vals[(dbit, dw)] = ("TRUE" if cur["op"] == 0xE7 else "FALSE", None)
             p += 2
             continue
-        # Pattern 3: A <src>; = DIX b.bit
+        # Pattern 3: A <src>; = DIX...
         if cur["op"] == 0x01 and nxt["op"] == 0x09 and dw == 1:
             val_txt = _resolve_mc7_scalar_value(cur, spec["type"], binfo, block_idx, smap, l2_idx, lang=lang, cdb_swapped=True)
             if not val_txt:
@@ -2147,7 +3253,7 @@ def recover_mc7_fb_call(
             pre_vals[(dbit, dw)] = (val_txt, cur)
             p += 2
             continue
-        # Pattern 4: L <src/lit>; T DIB/DIW/DID b
+        # Pattern 4: L <src/lit>; T DIB/DIW/DID...
         if cur["op"] == 0x10 and nxt["op"] == 0x11 and dw in (2, 3, 4):
             val_txt = _resolve_mc7_scalar_value(cur, spec["type"], binfo, block_idx, smap, l2_idx, lang=lang, cdb_swapped=True)
             if not val_txt:
@@ -2157,29 +3263,54 @@ def recover_mc7_fb_call(
             continue
         return None
 
-    # Parse post-UC reads from instance DI: (bit_off, width) -> actual_text
+    # Parse post-UC reads from instance DI
     post_vals: dict[tuple[int, int], str] = {}
-    post_slice = seq[uc_idx + 2 : -2]
+    post_complex: dict[int, str] = {}  # spec["bit_offset"] -> actual_text
     p = 0
     while p < len(post_slice):
         cur = post_slice[p]
-        if cur["area"] != 6 or cur["mode"] != 1:
+        # Pattern 0: Nested `BLD 11 ... UC SFC 20` complex OUT copy
+        if cur["op"] == 0x8E and cur["val_lo"] == 11:
+            parsed_b11 = _try_parse_nested_bld11(
+                post_slice,
+                p,
+                is_post=True,
+                is_multi=is_multi,
+                inst_db=inst_db,
+                base_bit=base_bit,
+                save_ld=save_ld,
+                complex_spec_by_rel_bit=complex_spec_by_rel_bit,
+                binfo=binfo,
+                block_idx=block_idx,
+                smap=smap,
+                l2_idx=l2_idx,
+                lang=lang,
+            )
+            if parsed_b11 is None:
+                return None
+            next_p, rel_bit, val_txt = parsed_b11
+            if rel_bit in post_complex:
+                return None
+            post_complex[rel_bit] = val_txt
+            p = next_p
+            continue
+
+        if cur["area"] != 6 or cur["mode"] != target_di_mode:
             return None
         sw = cur["width"]
-        sbit = cur["val_lo"] * 8 + (cur["val_hi"] if sw == 1 else 0)
+        sbit = _slot_bit_offset(cur)
         spec = spec_by_di.get((sbit, sw))
         if spec is None or spec["section"] not in ("OUT", "IN_OUT") or (sbit, sw) in post_vals:
             return None
-        # Pattern 1: A/L DI*; OPN DI<other_db>; =/T DI*; OPN DI<inst_db>
+        # Pattern 1: A/L DI*; OPN DI<other_db>; =/T DI*; <restore_di>
         if (
             p + 3 < len(post_slice)
             and post_slice[p + 1]["op"] == 0x50
             and post_slice[p + 1]["area"] == 6
+            and post_slice[p + 1]["mode"] == 1
             and post_slice[p + 2]["area"] == 6
             and post_slice[p + 2]["mode"] == 1
-            and post_slice[p + 3]["op"] == 0x50
-            and post_slice[p + 3]["area"] == 6
-            and post_slice[p + 3]["val_lo"] == inst_db
+            and _is_restore_di(post_slice[p + 3])
         ):
             dst_ins = post_slice[p + 2]
             if not (
@@ -2210,14 +3341,32 @@ def recover_mc7_fb_call(
     # Combine connected pins in callee SSB declaration order; verify IN_OUT agreement.
     params_out: list[dict] = []
     for spec in formal_specs:
-        if spec["inout_pointer"] or spec["width"] is None:
+        sec = spec["section"]
+        if spec["type"] == "ANY" or spec["inout_pointer"] or spec["type"] == "POINTER" or spec["width"] is None:
+            rel_b = spec["bit_offset"]
+            c_in = pre_complex.get(rel_b)
+            c_out = post_complex.get(rel_b)
+            if c_in is not None and c_out is not None:
+                return None
+            c_val = c_in if c_in is not None else c_out
+            if c_val is not None:
+                params_out.append({
+                    "formal": spec["name"],
+                    "list1_name": spec["name"],
+                    "renamed_by_live_ssb": False,
+                    "actual": c_val,
+                    "actual_source": "MC7_RECOVERED",
+                    "actual_kind": "mc7_recovered",
+                    "actual_area": None,
+                    "actual_type_code": None,
+                })
             continue
-        key = (spec["bit_offset"], spec["width"])
+
+        key = (base_bit + spec["bit_offset"], spec["width"])
         in_ent = pre_vals.get(key)
         in_v = in_ent[0] if in_ent is not None else None
         in_ins = in_ent[1] if in_ent is not None else None
         out_v = post_vals.get(key)
-        sec = spec["section"]
         if sec == "IN":
             if out_v is not None:
                 return None
@@ -2259,10 +3408,14 @@ def recover_mc7_fb_call(
                     **_mc7_actual_meta(in_ins, spec["type"]),
                 })
 
-    csym = smap.get((13, 5, env["uc_number"], -1))
-    callee = f'"{csym}"' if csym else f"FB{env['uc_number']}"
-    dsym = smap.get((5, 5, inst_db, -1))
-    inst_text = f'"{dsym}"' if dsym else f"DB{inst_db}"
+    if is_multi:
+        callee = f"#{mi_name}"
+        inst_text = None
+    else:
+        csym = smap.get((ua, 5, env["uc_number"], -1))
+        callee = f'"{csym}"' if csym else f"{ckind}{env['uc_number']}"
+        dsym = smap.get((5, 5, inst_db, -1))
+        inst_text = f'"{dsym}"' if dsym else f"DB{inst_db}"
     obj = {
         "source": "mc7_recovered",
         "callee": callee,
