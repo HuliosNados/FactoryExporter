@@ -45,7 +45,7 @@ def project_queue_issue(project, starter_scope, *, allow_legacy_starter=False):
         elif project.get('ready') is False:
             issues.append(project.get('issues') or 'Проект не готов к выгрузке.')
         elif (fmt == 'STEP7_CLASSIC' and starter_scope and (integrated_starter(project) or meta.get('has_wincc_flex'))
-              and meta.get('classic_route') != 'LEGACY_ORIGINAL'):
+              and meta.get('classic_route') not in ('LEGACY_ORIGINAL', 'NATIVE_READER')):
             issues.append('Для выгрузки ПЛК выберите проект из списка COM Simatic Manager.')
     return '\n'.join(issues)
 

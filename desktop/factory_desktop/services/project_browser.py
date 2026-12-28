@@ -184,21 +184,46 @@ def evaluate_project_readiness(workspace, row, *, output_error='', capabilities=
     if family == 'STARTER' or meta.get('classic_kind') == 'PLC_AND_STARTER':
         meta.update(starter_readiness(row, reasons, capabilities.get('starter') or {}))
     if family == 'CLASSIC':
-        if source_hash:
-            for required in ('Global', 'ombstx'):
-                if not (path.parent / required).is_dir():
-                    reasons.append('Не найдена папка контейнера STEP7: ' + required)
         cap = capabilities.get('classic') or {}
-        if not cap.get('available'):
-            reasons.append('Нет STEP7 / Simatic Manager или не зарегистрирован COM')
-        elif not cap.get('static_ready'):
-            reasons.extend(cap.get('reasons') or ['Нужна свежая проверка среды Simatic Manager'])
-        ready = not reasons
-        if not ready and meta.get('starter_ready'):
-            reasons.append(STARTER_ONLY_HINT)
-        code = ('READY' if cap.get('native_qualified') else 'READY_FOR_TRIAL') if ready else 'BLOCKED'
-        label = {'READY': 'Готов к выгрузке', 'READY_FOR_TRIAL': 'Готов к первой контрольной выгрузке',
-                 'BLOCKED': 'Требуется действие'}[code]
+        engine = cap.get('engine')
+        if not engine:
+            from coordinator.settings import DEFAULT_CLASSIC_ENGINE, load_settings
+            try:
+                engine = load_settings(workspace).classic_engine
+            except (OSError, ValueError):
+                engine = DEFAULT_CLASSIC_ENGINE
+        native_cap = cap.get('native_reader') or {'available': True, 'ready': True}
+        if engine == 'native_reader' and native_cap.get('ready', True):
+            if source_hash and not (path.parent / 'ombstx').is_dir():
+                reasons.append('Не найдена папка контейнера STEP7: ombstx')
+            ready = not reasons
+            if ready:
+                meta['classic_route'] = 'NATIVE_READER'
+                meta['classic_engine'] = 'native_reader'
+            elif meta.get('classic_route') == 'NATIVE_READER':
+                meta.pop('classic_route', None)
+            if not ready and meta.get('starter_ready'):
+                reasons.append(STARTER_ONLY_HINT)
+            code = 'READY' if ready else 'BLOCKED'
+            label = 'Готов к выгрузке' if ready else 'Требуется действие'
+        else:
+            if meta.get('classic_route') == 'NATIVE_READER':
+                meta.pop('classic_route', None)
+            meta['classic_engine'] = 'com_legacy'
+            if source_hash:
+                for required in ('Global', 'ombstx'):
+                    if not (path.parent / required).is_dir():
+                        reasons.append('Не найдена папка контейнера STEP7: ' + required)
+            if not cap.get('available'):
+                reasons.append('Нет STEP7 / Simatic Manager или не зарегистрирован COM')
+            elif not cap.get('static_ready'):
+                reasons.extend(cap.get('reasons') or ['Нужна свежая проверка среды Simatic Manager'])
+            ready = not reasons
+            if not ready and meta.get('starter_ready'):
+                reasons.append(STARTER_ONLY_HINT)
+            code = ('READY' if cap.get('native_qualified') else 'READY_FOR_TRIAL') if ready else 'BLOCKED'
+            label = {'READY': 'Готов к выгрузке', 'READY_FOR_TRIAL': 'Готов к первой контрольной выгрузке',
+                     'BLOCKED': 'Требуется действие'}[code]
     elif family in ('STARTER', 'WINCC_FLEX'):
         reasons = meta['starter_issues' if family == 'STARTER' else 'winccflex_issues'].splitlines()
         ready = not reasons
@@ -357,6 +382,10 @@ def scan_projects(workspace,sources,destination,*,capabilities=None,include_raw=
         catalog_starter_summaries(workspace, projects)
         from .winccflex_raw import catalog_winccflex_summaries
         catalog_winccflex_summaries(workspace, projects)
+        classic_rows = [p for p in projects if p.get('family') == 'CLASSIC']
+        if classic_rows and destination:
+            from .classic_history import catalog_raws
+            catalog_raws(workspace, classic_rows, destination, summary_only=True)
     return {'projects':projects,'raws':raws,'errors':[],'warnings':warnings,'capabilities':capabilities,'destination':str(destination or ''),
             'sources':[{'name':'Выбранные исходные проекты','status':'LOCAL_READ_ONLY','path':str(p)} for p in sources],
             'mode':'local','tia_raw_deferred':not include_raw}

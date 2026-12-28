@@ -65,7 +65,7 @@ def validate_request(document: dict) -> JobRequest:
     if d['execution_kind'] not in ('SIMULATED','NATIVE','OFFLINE'):raise ValueError('EXECUTION_KIND')
     if d['profile'] not in ('DIAGNOSTIC_CORE','INVENTORY',*TIA_PROJECT_PROFILES,STARTER_PROJECT_PROFILE,WINCC_FLEX_PROJECT_PROFILE):raise ValueError('PROFILE_UNSUPPORTED')
     source=d['source'];identity=d['identity']
-    if not isinstance(source,dict) or set(source)-{'descriptor_id','path','expected_sha256','container_manifest_sha256','format','exact_version','display_name','com_log_path','classic_mode','tia_mode'}:raise ValueError('SOURCE_FIELDS')
+    if not isinstance(source,dict) or set(source)-{'descriptor_id','path','expected_sha256','container_manifest_sha256','format','exact_version','display_name','com_log_path','classic_mode','classic_engine','tia_mode'}:raise ValueError('SOURCE_FIELDS')
     for k in ['descriptor_id','path']:text(source.get(k))
     if modern and d['execution_kind']=='NATIVE' and not (Path(source['path']).is_absolute() or PureWindowsPath(source['path']).is_absolute()):raise ValueError('NATIVE_SOURCE_ABSOLUTE_REQUIRED')
     sha(source.get('expected_sha256'))
@@ -121,7 +121,18 @@ def validate_request(document: dict) -> JobRequest:
                 or 'delivery' not in d):
             raise ValueError('STARTER_PROJECT_REQUEST_REQUIRED')
     legacy=[{'object_id':'CLASSIC_PROJECT_LEGACY_FULL','owner':'PROJECT_SCOPE','software':'STEP7_CLASSIC'}]
-    if any(isinstance(row,dict) and row.get('object_id')=='CLASSIC_PROJECT_LEGACY_FULL' for row in tasks):
+    native_classic=[{'object_id':'CLASSIC_PROJECT_NATIVE_READER','owner':'PROJECT_SCOPE','software':'STEP7_CLASSIC'}]
+    if any(isinstance(row,dict) and row.get('object_id')=='CLASSIC_PROJECT_NATIVE_READER' for row in tasks):
+        if (tasks!=native_classic or d['execution_kind']!='NATIVE' or source.get('format')!='STEP7_CLASSIC'
+                or d['operation']!='create' or not modern or 'delivery' not in d):
+            raise ValueError('CLASSIC_NATIVE_ROUTE_REQUIRED')
+        if source.get('classic_engine')!='native_reader':
+            raise ValueError('CLASSIC_ENGINE_REQUIRED')
+        if 'com_log_path' in source:
+            raise ValueError('CLASSIC_NATIVE_NO_COM_PATH')
+        if source.get('classic_mode', 'full') != 'full':
+            raise ValueError('CLASSIC_NATIVE_FULL_EXPORT_REQUIRED')
+    elif any(isinstance(row,dict) and row.get('object_id')=='CLASSIC_PROJECT_LEGACY_FULL' for row in tasks):
         if (tasks!=legacy or d['execution_kind']!='NATIVE' or source.get('format')!='STEP7_CLASSIC'
                 or d['operation'] not in ('create','continue') or not modern or 'delivery' not in d):
             raise ValueError('CLASSIC_LEGACY_ROUTE_REQUIRED')
@@ -129,7 +140,9 @@ def validate_request(document: dict) -> JobRequest:
         if not (Path(log_path).is_absolute() or PureWindowsPath(log_path).is_absolute()):raise ValueError('CLASSIC_LEGACY_COM_PATH_REQUIRED')
         if 'classic_mode' in source and source['classic_mode'] not in ('full','incremental'):
             raise ValueError('CLASSIC_EXPORT_MODE')
-    elif 'com_log_path' in source or 'classic_mode' in source:raise ValueError('CLASSIC_LEGACY_ROUTE_REQUIRED')
+        if 'classic_engine' in source and source['classic_engine']!='com_legacy':
+            raise ValueError('CLASSIC_ENGINE_MISMATCH')
+    elif 'com_log_path' in source or 'classic_mode' in source or 'classic_engine' in source:raise ValueError('CLASSIC_LEGACY_ROUTE_REQUIRED')
     seen=set()
     for row in tasks:
         if not isinstance(row,dict) or set(row)!={'object_id','owner','software'}:raise ValueError('SELECTION_FIELDS')

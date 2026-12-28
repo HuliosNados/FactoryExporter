@@ -11,6 +11,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from coordinator.settings import set_classic_engine
 from factory_desktop.ui.window import MainWindow
 from factory_desktop.services.project_browser import save_browser_config
 
@@ -36,6 +37,7 @@ class ClassicLegacyStartupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with patch('factory_desktop.ui.window.APP_ROOT', root / 'application'):
+                set_classic_engine(root / 'workspace', 'com_legacy')
                 window = MainWindow(root / 'workspace', auto_load=False)
                 try:
                     window.apply_snapshot({'mode': 'local', 'projects': [
@@ -72,11 +74,12 @@ class ClassicLegacyGuiTests(unittest.TestCase):
             path.write_bytes(b'SYNTHETIC_ONLY')
             self.raw.append({'Index': index, 'Name': 'COM ' + name, 'LogPath': str(path)})
         (self.sources / 'panel.ap17').write_bytes(b'SYNTHETIC_TIA')
+        set_classic_engine(self.workspace, 'com_legacy')
         save_browser_config(self.workspace, [self.sources], self.destination)
         self.app_root_patch = patch('factory_desktop.ui.window.APP_ROOT', self.root / 'application')
         self.app_root_patch.start()
         self.external = patch('coordinator.classic_legacy.read_catalog', return_value=self.raw)
-        self.external.start()
+        self.external_mock = self.external.start()
         self.launch = patch('factory_desktop.services.coordinator_jobs.start_coordinator',
                             return_value={'pid': 987654, 'status': 'COORDINATOR_START_REQUESTED'})
         self.launch_mock = self.launch.start()
@@ -252,6 +255,8 @@ class ClassicLegacyGuiTests(unittest.TestCase):
         self.assertIn('недоступ', self.window.queue_submission_status.text().lower())
 
     def test_output_change_reuses_catalog_without_implicit_com_and_preserves_tia(self):
+        self.window.refresh()
+        self.wait()
         self.refresh_com()
         with patch('coordinator.classic_legacy.read_catalog', side_effect=AssertionError('Implicit COM read')):
             self.window.set_output_directory(self.root / 'other_exports')
@@ -259,6 +264,19 @@ class ClassicLegacyGuiTests(unittest.TestCase):
         self.assertEqual(self.window.project_proxy.rowCount(), 2)
         self.window.environment_filter.setCurrentText('TIA')
         self.assertEqual(self.window.project_proxy.rowCount(), 1)
+
+    def test_native_discovery_queues_classic_without_reading_com(self):
+        (self.sources / 'A/ombstx').mkdir()
+        self.window.environment_filter.setCurrentText('Simatic Manager')
+        self.window.classic_engine_combo.setCurrentIndex(
+            self.window.classic_engine_combo.findData('native_reader'))
+        self.wait()
+        self.window.queue_filtered_projects()
+        self.wait()
+        request, = self.queue_requests()
+        self.assertEqual(request['source']['classic_engine'], 'native_reader')
+        self.assertEqual(request['source']['path'], self.raw[0]['LogPath'])
+        self.external_mock.assert_not_called()
 
     def test_com_failure_keeps_previous_snapshot_and_shows_reason(self):
         self.refresh_com()

@@ -55,7 +55,7 @@ def submit_projects(projects,workspace,*,destination=None,classic_mode=None,tia_
         for project in projects:
             kwargs={'destination':destination}
             if classic_mode is not None:
-                kwargs['classic_mode']=classic_mode if project.get('metadata',{}).get('classic_route')=='LEGACY_ORIGINAL' else None
+                kwargs['classic_mode']=classic_mode if project.get('metadata',{}).get('classic_route') =='LEGACY_ORIGINAL' else None
             if tia_mode is not None and (project.get('metadata',{}).get('engineering_format') or project.get('format'))=='TIA_PORTAL':
                 kwargs['tia_mode']=tia_mode
             requests.append(bound_project_request(project,workspace,**kwargs))
@@ -303,13 +303,18 @@ def bound_project_request(project,workspace,*,destination=None,classic_mode=None
     if kind=='STARTER':
         from coordinator.starter_export import starter_request
         return starter_request(project,workspace,destination)
+    if project.get('metadata',{}).get('classic_route')=='NATIVE_READER':
+        from coordinator.classic_native_reader import native_reader_request
+        return native_reader_request(project,destination=destination,mode=classic_mode)
     if project.get('metadata',{}).get('classic_route')=='LEGACY_ORIGINAL':
         from coordinator.classic_legacy import legacy_request
         return legacy_request(project,destination=destination,mode=classic_mode)
+    if kind in ('STEP7','STEP7_CLASSIC'):
+        if classic_mode is not None:
+            raise ValueError('CLASSIC_EXPORT_MODE')
+        raise ValueError('Выберите исходный проект из списка SIMATIC Manager (CLASSIC_COM_SELECTION_REQUIRED)')
     if classic_mode is not None:
         raise ValueError('CLASSIC_EXPORT_MODE')
-    if kind in ('STEP7','STEP7_CLASSIC'):
-        raise ValueError('Выберите исходный проект из списка SIMATIC Manager (CLASSIC_COM_SELECTION_REQUIRED)')
     if kind=='TIA_PORTAL' and Path(str(project.get('path'))).suffix.lower() == tia_project_suffix(str(project.get('version'))):
         from coordinator.tia_v17 import project_request_v17
         return project_request_v17(project,workspace,destination,tia_mode=tia_mode)
@@ -378,6 +383,13 @@ def retry_job(job_id,workspace):
     if status['state'] not in ('BLOCKED','FAILED','CANCELLED','INTERRUPTED','PARTIAL'):raise ValueError('RETRY_ONLY_FAILED_OR_BLOCKED_PROJECT')
     if doc['execution_kind']!='NATIVE':return resume_job(job_id,workspace)
     from coordinator.classic_legacy import legacy_retry_request
+    from coordinator.classic_native_reader import is_native_reader_request
+    if is_native_reader_request(doc):
+        doc['request_id']=str(uuid.uuid4());doc=validate_request(doc)
+        from coordinator.batches import BatchSubmissionLock, make_batch, require_no_running_native_job, submit_batch
+        with BatchSubmissionLock(workspace):
+            require_no_running_native_job(workspace)
+            return submit_batch(make_batch([doc],'Повтор выгрузки STEP 7 Classic (NativeReader)'),workspace)
     if is_legacy_request(doc):
         if (status['details'].get('native_launch_attempted') or status['details'].get('native_manager_launch_attempted')) and not status.get('cleanup_proven'):raise ValueError('NATIVE_CLEANUP_REVIEW_REQUIRED')
         if status['state']=='PARTIAL':doc=legacy_retry_request(doc,status)

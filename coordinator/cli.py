@@ -29,6 +29,10 @@ def adapter_for(workspace,request,scenario='success',delay=0):
         from .adapters.simulated import SimulatedAdapter
         return SimulatedAdapter(workspace,scenario,delay)
     if request['source'].get('format')=='STEP7_CLASSIC':
+        from .classic_native_reader import is_native_reader_request
+        if is_native_reader_request(request):
+            from .adapters.classic_native import NativeClassicAdapter
+            return NativeClassicAdapter(workspace)
         from .classic_legacy import is_legacy_request
         if is_legacy_request(request):
             from .adapters.classic_legacy import LegacyClassicAdapter
@@ -61,6 +65,7 @@ def main(argv=None):
     s.add_argument('--api-dir',type=Path,required=True)
     sub.add_parser('check-classic',help='Fresh static Windows/STEP7 checks; no native project export')
     s=sub.add_parser('check-classic-legacy',help='Static checks for the original-project legacy route; no export');s.add_argument('--if-needed',action='store_true')
+    sub.add_parser('check-classic-native',help='Read-only status check for the bundled NativeReader Classic v1 engine')
     sub.add_parser('check-winccflex',help='Check local SQL and detach a disposable WinCC flexible test database')
     sub.add_parser('review-winccflex-cleanup').add_argument('job_id')
     sub.add_parser('check-starter',help='Explicit 32-bit COM smoke check for Siemens STARTER; no project opened')
@@ -118,6 +123,9 @@ def main(argv=None):
                 result={'initialized':initialize_classic_installation(workspace)}
             else:
                 result=prepare_legacy_readiness(workspace)
+        elif args.command=='check-classic-native':
+            from .classic_native_reader import probe_native_reader_status
+            result=probe_native_reader_status(workspace)
         elif args.command=='check-winccflex':
             from .winccflex_readiness import prepare_winccflex_readiness
             from .lock import ExecutionLock

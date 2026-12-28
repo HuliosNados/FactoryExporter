@@ -5,18 +5,22 @@ from coordinator.files import read_json,digest,within
 
 def probe_environment(workspace):
     from coordinator.classic_context import registration
+    from coordinator.classic_native_reader import probe_native_reader_status
     from coordinator.classic_overlay import ENGINE,verify_engine
     from coordinator.native_context import machine_fingerprint,validate_c3_workspace,require_effective_openness_token
     from coordinator.settings import load_settings
     from coordinator.starter_readiness import probe_starter_status
-    root=Path(workspace);classic={'available':False,'static_ready':False,'native_qualified':False,'reasons':[]}
+    root=Path(workspace)
+    native_reader=probe_native_reader_status(root)
+    classic={'available':False,'static_ready':False,'native_qualified':False,'reasons':[],
+             'engine':native_reader['engine'],'native_reader':native_reader}
     tia={'portal_available':False,'apis':{},'portal_paths':[],'openness_member':False,'fixed_workspace':False}
     from coordinator.winccflex_readiness import probe_winccflex_status
     winccflex=probe_winccflex_status(root)
     starter=probe_starter_status(root)
     if os.name!='nt':
         classic['reasons'].append('Нужна Windows с STEP7 / Simatic Manager')
-        return {'platform':platform.system(),'classic':classic,'tia':tia,'starter':starter,'winccflex':winccflex}
+        return {'platform':platform.system(),'classic':classic,'classic_native':native_reader,'tia':tia,'starter':starter,'winccflex':winccflex}
     try:
         reg=registration();manager=Path(reg['dll_path']).parent/'S7tgtopx.exe'
         classic.update(registration=reg,manager_path=str(manager),available=manager.is_file())
@@ -60,4 +64,4 @@ def probe_environment(workspace):
     tia['v17_project_ready'] = bool(tia['project_ready'].get('17'))
     if '17' in tia['project_issues']:
         tia['v17_project_issue'] = tia['project_issues']['17']
-    return {'platform':platform.system(),'classic':classic,'tia':tia,'starter':starter,'winccflex':winccflex}
+    return {'platform':platform.system(),'classic':classic,'classic_native':native_reader,'tia':tia,'starter':starter,'winccflex':winccflex}

@@ -9,7 +9,8 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from coordinator.classic_legacy import LEGACY_SELECTION, is_legacy_request, path_key
+from coordinator.classic_legacy import LEGACY_SELECTION, path_key
+from coordinator.classic_native_reader import is_classic_direct_request
 from coordinator.contracts import sha, uid
 from coordinator.delivery import validate_destination
 from coordinator.files import canonical, no_links, read_json, relative_posix, shared_read, within
@@ -27,7 +28,7 @@ ACCEPTED=("SUCCEEDED","PARTIAL")
 
 
 def _scope(request):
-    if not is_legacy_request(request):
+    if not is_classic_direct_request(request):
         return None
     return (path_key(request['source']['path']),path_key(request['delivery']['destination']),
             canonical(request['identity']),request['profile'])

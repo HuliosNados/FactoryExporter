@@ -1031,7 +1031,10 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.project_selection_count.setText(sel_text)
         self.project_table.horizontalHeader().viewport().update()
         self.clear_project_selection_button.setEnabled(bool(count))
-        classic_selected = any(project.get('environment') == 'Simatic Manager' for project in selected)
+        classic_selected = any(
+            member.get('metadata', {}).get('classic_route') == 'LEGACY_ORIGINAL'
+            for project in selected for member in (project.get('_members') or (project,))
+        )
         self.classic_mode.setEnabled(classic_selected)
         self.classic_mode.setToolTip(tr('Режим выгрузки отмеченных проектов Simatic Manager.')
                                     if classic_selected else tr('Отметьте проект Simatic Manager, чтобы выбрать режим выгрузки.'))
@@ -1475,9 +1478,18 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         grid.setColumnStretch(1, 1)
         self.classic_settings_check_button = self.classic_check_button
         classic, self.classic_environment_pill = self._environment_card(
-            'STEP 7 Classic (COM)', 'Среда не проверена',
+            'STEP 7 Classic', 'Среда не проверена',
             (self.classic_catalog_button, self.classic_check_button),
         )
+        self.classic_engine_combo = combo()
+        self.classic_engine_combo.setAccessibleName(tr('Движок выгрузки Classic'))
+        self.classic_engine_combo.addItem('NativeReader', 'native_reader')
+        self.classic_engine_combo.addItem('SIMATIC Manager (COM)', 'com_legacy')
+        self.classic_engine_combo.setCurrentIndex(
+            self.classic_engine_combo.findData(self._classic_export_engine())
+        )
+        self.classic_engine_combo.currentIndexChanged.connect(self._change_classic_export_engine)
+        classic.layout().addWidget(self.classic_engine_combo)
         self.classic_settings_activity = LoadingIndicator()
         classic.layout().addWidget(self.classic_settings_activity)
         classic.layout().addStretch()
@@ -1713,7 +1725,22 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.update_project_diagnostics()
 
     def using_classic_catalog(self):
-        return self.local_catalog and self._selected_environment() == 'Simatic Manager'
+        return (self.local_catalog and self._selected_environment() == 'Simatic Manager'
+                and self._classic_export_engine() == 'com_legacy')
+
+    def _classic_export_engine(self):
+        from coordinator.settings import load_settings
+
+        return load_settings(self.workspace).classic_engine
+
+    def _change_classic_export_engine(self, _index):
+        """Apply the route to discovery and to newly queued Classic jobs."""
+        from coordinator.settings import set_classic_engine
+
+        set_classic_engine(self.workspace, self.classic_engine_combo.currentData())
+        self._environment_capabilities = None
+        self._browser_revision += 1
+        self.refresh()
 
     def _classic_catalog_buttons(self):
         return [btn for btn in (getattr(self, 'classic_catalog_button', None),
@@ -1739,6 +1766,9 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
     def _classic_catalog_summary(self,snapshot):
         """Preserve pending/error state when an unrelated filesystem snapshot arrives."""
         if self._classic_refreshing:return 'Чтение списка COM в фоне…'
+        if (self._classic_export_engine() == 'native_reader'
+                and self._classic_raw_rows is None and not self._classic_error):
+            return 'STEP 7 Classic · NativeReader'
         scope=snapshot.get('classic_scope',{})
         count=sum(p.get('family')=='CLASSIC' and p.get('metadata',{}).get('classic_route')=='LEGACY_ORIGINAL' for p in snapshot.get('projects',[]))
         summary=('Список COM ещё не получен. Нажмите «Обновить COM» на вкладке «Проекты».' if self._classic_raw_rows is None else
@@ -1926,6 +1956,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         classic_rows = snapshot.pop('_classic_source_rows', None)
         if store_filesystem:
             self._filesystem_snapshot = snapshot
+        if self._classic_export_engine() == 'native_reader':
+            return snapshot
         if classic is None or classic_rows is not self._classic_raw_rows:
             from factory_desktop.services.classic_catalog import build_catalog
             classic = build_catalog(
@@ -2009,6 +2041,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             from factory_desktop.services.classic_catalog import build_catalog
             config=dict(self.browser_config)
             classic_rows=self._classic_raw_rows
+            classic_engine=self._classic_export_engine()
             def emit_progress(event):
                 self.project_scan_event.emit({
                     **event,
@@ -2025,8 +2058,11 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                     from factory_desktop.services.environment import probe_environment
                     capabilities=probe_environment(self.workspace)
                     self._environment_capabilities=capabilities
-                classic=build_catalog(self.workspace,classic_rows or [],destination,sources=configured_sources,
-                                      include_history='summary',capabilities=capabilities)
+                classic = None
+                if classic_engine == 'com_legacy':
+                    classic = build_catalog(self.workspace, classic_rows or [], destination,
+                                            sources=configured_sources, include_history='summary',
+                                            capabilities=capabilities)
                 def on_progress(event):
                     emit_progress({**event, '_classic_projection': classic, '_classic_source_rows': classic_rows})
                 snapshot=scan_configured_sources(self.workspace,config,only_sources=only_sources,

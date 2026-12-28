@@ -185,7 +185,13 @@ def publish_bytes(path, data, *, immutable=False):
     no_links(path)
     # A sibling temp file keeps replacement atomic. Do not repeat long target
     # names (for example hash-named RAW objects) in the temporary basename.
-    fd,name=tempfile.mkstemp(prefix='.fe-',suffix='.tmp',dir=path.parent)
+    directory = os.fspath(path.parent)
+    if os.name == 'nt' and not directory.startswith('\\\\?\\'):
+        # mkstemp appends its filename after converting the directory to a
+        # string. A short enough parent can still produce a long child path.
+        directory = ('\\\\?\\UNC\\' + directory[2:] if directory.startswith('\\\\')
+                     else '\\\\?\\' + directory)
+    fd,name=tempfile.mkstemp(prefix='.fe-',suffix='.tmp',dir=directory)
     tmp=_FilePath(name)
     try:
         with os.fdopen(fd,'wb') as f:

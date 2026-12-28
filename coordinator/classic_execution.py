@@ -9,7 +9,7 @@ import sys
 import uuid
 from datetime import datetime,timezone
 from pathlib import Path
-from .files import within,read_json,atomic_json,digest,canonical,relative_posix
+from .files import within,read_json,atomic_json,digest,canonical,relative_posix,no_links
 from .classic_overlay import ENGINE,SUPPORT,build_overlay,normalize_progress,verify_engine
 from .classic_context import load_classic,prepare_copy,registration
 from .native_context import machine_fingerprint
@@ -137,7 +137,7 @@ def completion(out,run_id,started,copy_path,phase='PHASE1',source_run=''):
 
 def read_csv(path):
     import csv,io
-    data=Path(path).read_bytes()
+    data=no_links(path).read_bytes()
     text=data.decode('utf-16') if data.startswith((b'\xff\xfe',b'\xfe\xff')) else data.decode('utf-8-sig')
     return list(csv.DictReader(io.StringIO(text)))
 
@@ -151,8 +151,7 @@ def program_output_folder(out,program):
             raise ValueError('CLASSIC_UNASSIGNED_OWNER_NOT_PROVEN')
         controller='unresolved_'+identifier
     relative='source/controllers/'+controller+'/programs/'+identifier
-    within(out,relative)
-    return Path(out)/relative
+    return within(out,relative)
 
 
 def verify_export(out,request,run_id,started,copy_path,phase='PHASE1',source_run=''):
@@ -175,7 +174,7 @@ def verify_export(out,request,run_id,started,copy_path,phase='PHASE1',source_run
         key=(row['ControllerId'],row['ProgramInstanceId'],row['Block'])
         if not all(key[1:]) or key[:2] not in scopes or key in keys:raise ValueError('CLASSIC_BLOCK_OWNER_OR_DUPLICATE')
         keys.add(key)
-        path=Path(row['File']).absolute()
+        path=no_links(row['File'])
         relative=relative_posix(path,out);within(out,relative)
         expected=scopes[key[:2]]/'blocks'/(row['Block']+'.awl')
         if path!=expected.absolute():raise ValueError('CLASSIC_RAW_OWNER_PATH_MISMATCH')

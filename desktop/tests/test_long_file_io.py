@@ -37,6 +37,16 @@ class LongFileIOTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(),b'<real-test-fixture/>')
         self.assertFalse(list(self.directory.glob('.fe-*.tmp')))
 
+    def test_classic_manifest_includes_files_below_a_long_output_path(self):
+        from coordinator.classic_legacy import _output_files
+
+        parent = within(self.root, 'x' * (246 - len(str(self.root)) - 1))
+        file = parent / 'blocks' / 'FB12345.awl'
+        publish_bytes(parent / 'index.csv', b'index', immutable=True)
+        publish_bytes(file, b'synthetic block', immutable=True)
+        self.assertEqual({row['path'] for row in _output_files(self.root)},
+                         {str(file), str(parent / 'index.csv')})
+
     def test_mutable_replace_read_json_and_shared_read_beyond_max_path(self):
         path=self.directory/'snapshot.json'
         atomic_json(path,{'version':1})

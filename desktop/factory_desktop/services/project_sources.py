@@ -75,11 +75,20 @@ def _load_cache(workspace):
     return {'schema': CACHE_SCHEMA, 'sources': {}}
 
 
-def _unverified_capabilities():
+def _unverified_capabilities(workspace=None):
     # Explicit environment checks can supply verified capabilities. Discovery
     # alone must never trigger a registry/COM check or reset saved readiness.
+    from coordinator.settings import DEFAULT_CLASSIC_ENGINE, load_settings
+    engine = DEFAULT_CLASSIC_ENGINE
+    if workspace is not None:
+        try:
+            engine = load_settings(workspace).classic_engine
+        except (OSError, ValueError):
+            engine = DEFAULT_CLASSIC_ENGINE
     return {'classic': {'available': False, 'static_ready': False,
-                        'native_qualified': False, 'reasons': []},
+                        'native_qualified': False, 'reasons': [],
+                        'engine': engine,
+                        'native_reader': {'available': True, 'ready': True, 'engine': engine}},
             'tia': {'portal_available': False, 'apis': {}, 'openness_member': False,
                     'fixed_workspace': False},
             'starter': {'available': False, 'static_ready': False, 'version': '', 'reasons': []},
@@ -119,7 +128,7 @@ def scan_configured_sources(workspace, config, *, only_sources=None, background=
         raise ValueError('PROJECT_SOURCE_LIMIT')
     cache = _load_cache(workspace)
     caps = copy.deepcopy(capabilities if capabilities is not None else
-                         cache.get('capabilities') or _unverified_capabilities())
+                         cache.get('capabilities') or _unverified_capabilities(workspace))
     selected = None if only_sources is None else {source_id(p) for p in only_sources}
 
     # Phase 1: expose already cached rows for the configured sources immediately
@@ -266,6 +275,10 @@ def scan_configured_sources(workspace, config, *, only_sources=None, background=
     catalog_starter_summaries(workspace, projects.values())
     from .winccflex_raw import catalog_winccflex_summaries
     catalog_winccflex_summaries(workspace, projects.values())
+    classic_rows = [p for p in projects.values() if p.get('family') == 'CLASSIC']
+    if classic_rows and config.get('destination'):
+        from .classic_history import catalog_raws
+        catalog_raws(workspace, classic_rows, config.get('destination'), summary_only=True)
     return {'projects': sorted(projects.values(), key=lambda r: _key(r['path'])),
             'raws': [], 'errors': errors, 'warnings': list(dict.fromkeys(warnings)),
             'capabilities': caps, 'destination': str(config.get('destination', '')),

@@ -261,7 +261,8 @@ def _repeat_document(store, identifier):
     if doc['execution_kind']=='NATIVE' and (d.get('native_launch_attempted') or d.get('native_manager_launch_attempted') or d.get('native_job_path') or d.get('tia_native_run') or d.get('classic_job_path') or old['state']=='INTERRUPTED') and not old['cleanup_proven']:
         raise ValueError('NATIVE_CLEANUP_REVIEW_REQUIRED')
     from .classic_legacy import is_legacy_request,legacy_retry_request
-    if doc['execution_kind']=='NATIVE' and doc['source'].get('format')=='STEP7_CLASSIC' and not is_legacy_request(doc):
+    from .classic_native_reader import is_classic_direct_request
+    if doc['execution_kind']=='NATIVE' and doc['source'].get('format')=='STEP7_CLASSIC' and not is_classic_direct_request(doc):
         raise ValueError('Выберите исходный проект из списка Simatic Manager. Повтор прежнего маршрута с копией не поддерживается.')
     if is_legacy_request(doc) and old['state']=='PARTIAL':return legacy_retry_request(doc,old)
     doc.update(request_id=str(uuid.uuid4()))

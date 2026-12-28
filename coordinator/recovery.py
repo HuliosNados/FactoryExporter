@@ -314,6 +314,12 @@ def reconcile_locked(store, inspector=None):
         tia_cleanup = False
         if native:
             request = store.request(identifier)
+            from .classic_native_reader import is_native_reader_request
+            if is_native_reader_request(request):
+                # The offline reader owns no Siemens process or external session.
+                changed.append(store.transition(identifier, 'INTERRUPTED', sealed=False,
+                    cleanup_proven=True, error='COORDINATOR_INTERRUPTED', recovery='RESUME_AVAILABLE'))
+                continue
             if request['profile'] == WINCC_FLEX_PROJECT_PROFILE:
                 changed.append(store.transition(identifier,'INTERRUPTED',sealed=False,
                     cleanup_proven=row['details'].get('native_launch_attempted') is False,

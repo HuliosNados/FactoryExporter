@@ -43,6 +43,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                     store.pause_queue(identifier,str(error),detail=error.detail,blocker_job_ids=error.blocker_job_ids)
                     return None
             from .classic_legacy import batch_timeout_blocker,is_legacy_request
+            from .classic_native_reader import is_classic_direct_request
             timeout=batch_timeout_blocker(store,request)
             if timeout:
                 batch_id,blocker_jobs=timeout
@@ -54,6 +55,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                     store.pause_queue(identifier,reason,detail=batch_id,blocker_job_ids=blocker_jobs,auto_retry=False)
                     return None
             legacy=is_legacy_request(request)
+            direct_classic=is_classic_direct_request(request)
             store.transition(identifier,'PREPARING',sealed=False,cleanup_proven=False,phase='PREPARING',
                 started_utc=now(),finished_utc=None,processed=None,total=None,heartbeat_utc=now(),
                 **({'native_launch_attempted':False} if legacy or request['profile'] in (*TIA_PROJECT_PROFILES, STARTER_PROJECT_PROFILE, WINCC_FLEX_PROJECT_PROFILE) else {}))
@@ -88,7 +90,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 store.clear_queue_pause()
                 audit=adapter.audit(result,request)
                 if audit.get('verified') is not True or audit.get('kind')!=request['execution_kind']:raise ValueError('AUDIT_NOT_VERIFIED')
-                direct_legacy=legacy and result.get('schema')=='factory-classic-legacy-result-v1' and result.get('direct_output') is True
+                direct_legacy=direct_classic and result.get('schema')=='factory-classic-legacy-result-v1' and result.get('direct_output') is True
                 receipt={'schema':'factory-job-receipt-v2','job_id':identifier,'execution_kind':request['execution_kind'],
                     'request':request,'result':result,'audit':audit,
                     'native_verified':adapter.kind=='NATIVE' and audit.get('native_verified') is True,'whole_project_complete':False}

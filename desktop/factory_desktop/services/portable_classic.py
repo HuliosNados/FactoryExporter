@@ -8,7 +8,8 @@ import ntpath
 from datetime import datetime
 from pathlib import PureWindowsPath
 
-from coordinator.classic_legacy import is_legacy_request, path_key
+from coordinator.classic_legacy import path_key
+from coordinator.classic_native_reader import is_classic_direct_request
 from coordinator.contracts import sha, uid
 from coordinator.files import canonical, within
 from factory_desktop.workers.cancellation import check_cancelled
@@ -88,7 +89,7 @@ def _portable_prior(catalog,pack,version,files):
     request=receipt['request'];result=receipt['result']
     if (receipt.get('schema')!='factory-job-receipt-v2' or receipt.get('execution_kind')!='NATIVE'
             or receipt.get('audit',{}).get('kind')!='NATIVE' or receipt.get('audit',{}).get('verified') is not True
-            or receipt.get('job_id')!=request.get('request_id') or not is_legacy_request(request)
+            or receipt.get('job_id')!=request.get('request_id') or not is_classic_direct_request(request)
             or result.get('schema')!='factory-classic-legacy-result-v1' or result.get('direct_output') is not True
             or result.get('source_mode')!='ORIGINAL' or result.get('source_unchanged') is not True
             or result.get('cleanup_proven') is not True or path_key(result['source_path'])!=path_key(request['source']['path'])):

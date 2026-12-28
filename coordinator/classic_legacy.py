@@ -735,12 +735,17 @@ def classic_cleanup_blockers(snapshot, baseline):
     return _classic_process_identities(snapshot) - baseline - notifications
 
 def _output_files(output):
+    def raise_walk_error(error):
+        raise error
+
     result=[]
-    for directory,dirs,files in os.walk(output,topdown=True,followlinks=False):
+    # Keep the long-path type on every descendant and fail the audit if any
+    # directory cannot be enumerated.
+    for directory,dirs,files in no_links(output).walk(on_error=raise_walk_error):
         dirs[:]=[d for d in dirs if d!='.legacy_history']
-        for name in dirs:no_links(Path(directory)/name)
+        for name in dirs:no_links(directory/name)
         for name in sorted(files):
-            path=no_links(Path(directory)/name)
+            path=no_links(directory/name)
             result.append({'path':str(path),'bytes':path.stat().st_size,'sha256':digest(path)})
     return sorted(result,key=lambda row:row['path'])
 
