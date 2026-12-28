@@ -1072,12 +1072,20 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             if starter and plc:
                 options.insert(0,('ПЛК + приводы + HMI','plc_and_starter_and_winccflex'))
         selector = self.starter_scope
+        native_plc = any((p.get('metadata') or {}).get('classic_route') == 'NATIVE_READER' for p in candidates)
+        previous_scope = selector.currentData()
+        entered_native = native_plc and not getattr(self, '_native_plc_scope', False)
+        self._native_plc_scope = native_plc
+        blocked = selector.blockSignals(True)
         if [selector.itemData(i) for i in range(selector.count())] != [value for _,value in options]:
-            blocked = selector.blockSignals(True)
             selector.clear()
             for title, value in options:
                 selector.addItem(title,value)
-            selector.blockSignals(blocked)
+            if native_plc and not entered_native:
+                selector.setCurrentIndex(selector.findData(previous_scope))
+        if native_plc and (entered_native or selector.findData(previous_scope) < 0):
+            selector.setCurrentIndex(selector.findData('plc_only'))
+        selector.blockSignals(blocked)
         selector.setEnabled(flex or starter)
         selector.set_available(plc, starter or standalone_starter, flex or standalone_flex)
         selector.setAccessibleName('Состав выгрузки: ПЛК, приводы, HMI')
@@ -2469,7 +2477,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._export_stage=(current.get('worker_status') or current['phase_label']) if live and current else ''
         self._export_running=live
         self._render_bottom_status()
-        self._check_live_low_memory(live)
+        active_row = next((row for row in self.live_jobs if current and row['job_id'] == current['job_id']), {})
+        self._check_live_low_memory(live and active_row.get('classic_engine') != 'native_reader')
         if not current:
             self.progress_title.setText('Текущий проект · ожидание');self.progress_bar.setRange(0,100);self.progress_bar.show_progress(0);self.progress_bar.setFormat('Ожидание завершения Siemens' if progress.get('cleanup_wait') else 'Ожидание задания');self.progress_details.setText('Прошло: —');return
         elapsed=current['elapsed_seconds']
@@ -3165,12 +3174,13 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         if not self.resume_button.isEnabled():
             return
         row=self.job_proxy.record(self.job_table.currentIndex());identifier=row.get('job_id')
-        has_classic = (row.get('source_format') == 'STEP7_CLASSIC') or any(
-            r.get('source_format') == 'STEP7_CLASSIC' for r in (self.live_jobs or ())
-        )
-        if not self._confirm_low_memory_for_start(has_classic=has_classic):
-            return
         viewing_history=self.queue_history.isChecked()
+        to_start = [row] if viewing_history else (self.live_jobs or [row])
+        native_sessions = [job for job in to_start if job.get('classic_engine') != 'native_reader'
+                           and job.get('execution_kind') not in ('SIMULATED', 'OFFLINE')]
+        has_classic = any(job.get('source_format') == 'STEP7_CLASSIC' for job in native_sessions)
+        if native_sessions and not self._confirm_low_memory_for_start(has_classic=has_classic):
+            return
         from coordinator.batches import batch_status, resume_stopped_batch
         from factory_desktop.services.classic_readiness import _live_batch_watcher
         from factory_desktop.services.coordinator_jobs import retry_job,start_coordinator

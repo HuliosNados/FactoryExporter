@@ -21,6 +21,33 @@ class ManagedQueueTests(unittest.TestCase):
     def step(self, adapter=None):
         return q.run_step(self.ws, adapter or (lambda r: adapter_for(self.ws, r)))
 
+    def test_native_reader_starts_with_an_unresolved_com_cleanup(self):
+        from unittest.mock import Mock
+        from coordinator.classic_legacy import legacy_request
+        from coordinator.classic_native_reader import native_reader_request
+        from coordinator.runner import run_next
+
+        source = self.ws / 'input' / 'project.s7p'
+        source.parent.mkdir()
+        (source.parent / 'ombstx').mkdir()
+        source.write_bytes(b'synthetic')
+        destination = self.ws / 'raw'
+        legacy = legacy_request({'path': source, 'metadata': {
+            'classic_route': 'LEGACY_ORIGINAL', 'com_log_path': str(source)
+        }}, destination=destination)
+        offline = native_reader_request({'path': source}, destination=destination)
+        with JobStore(self.ws) as store:
+            store.accept(legacy)
+            store.transition(legacy['request_id'], 'PREPARING')
+            store.transition(legacy['request_id'], 'INTERRUPTED', cleanup_proven=False)
+            store.accept(offline)
+            adapter = Mock(kind='NATIVE')
+            adapter.preflight.return_value = {'eligible': False}
+            run_next(store, adapter, ingest_inbox=False)
+            adapter.preflight.assert_called_once_with(offline)
+            self.assertEqual(store.status(offline['request_id'])['details']['error'], 'PREFLIGHT_BLOCKED')
+            self.assertTrue(store.native_recovery_required())
+
     def test_manual_start_and_repeat_keeps_receipt(self):
         first = self.add()
         self.step()

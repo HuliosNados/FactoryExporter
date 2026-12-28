@@ -190,7 +190,8 @@ def read(workspace,*,include_history=False):
         for row in history:
             source=store.request(row['job_id'])['source']
             row.update(name=names.get(row['job_id'],row['job_id']),source_path=source['path'],
-                       source_format=source.get('format'),exact_version=source.get('exact_version'))
+                       source_format=source.get('format'),exact_version=source.get('exact_version'),
+                       classic_engine=source.get('classic_engine'))
             row['counts']=counts_from_status(row)
         from .classic_history import add_queue_history
         try:add_queue_history(workspace,{'jobs':history,'batch_id':None})

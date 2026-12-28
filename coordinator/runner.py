@@ -27,7 +27,9 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 store.transition(identifier,'CANCELLED',cleanup_proven=True)
                 store.clear_queue_pause()
                 return None
-            pause=store.queue_pause()
+            from .classic_native_reader import is_classic_direct_request, is_native_reader_request
+            offline_classic = is_native_reader_request(request)
+            pause = None if offline_classic else store.queue_pause()
             if (pause and pause['job_id']==identifier and not retry_paused and
                     (pause['retry_utc'] is None or datetime.fromisoformat(pause['retry_utc'])>datetime.now(timezone.utc))):
                 return None
@@ -37,13 +39,14 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 store.transition(identifier,'BLOCKED',error='ADAPTER_KIND_MISMATCH')
                 store.clear_queue_pause()
                 return None
-            if request['execution_kind']=='NATIVE':
+            # The in-process reader can run while a prior Siemens session
+            # awaits cleanup. The coordinator execution lock still serializes jobs.
+            if request['execution_kind']=='NATIVE' and not offline_classic:
                 try:require_native_ownership_locked(store)
                 except NativeQueuePause as error:
                     store.pause_queue(identifier,str(error),detail=error.detail,blocker_job_ids=error.blocker_job_ids)
                     return None
             from .classic_legacy import batch_timeout_blocker,is_legacy_request
-            from .classic_native_reader import is_classic_direct_request
             timeout=batch_timeout_blocker(store,request)
             if timeout:
                 batch_id,blocker_jobs=timeout

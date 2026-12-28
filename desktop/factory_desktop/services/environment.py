@@ -21,25 +21,26 @@ def probe_environment(workspace):
     if os.name!='nt':
         classic['reasons'].append('Нужна Windows с STEP7 / Simatic Manager')
         return {'platform':platform.system(),'classic':classic,'classic_native':native_reader,'tia':tia,'starter':starter,'winccflex':winccflex}
-    try:
-        reg=registration();manager=Path(reg['dll_path']).parent/'S7tgtopx.exe'
-        classic.update(registration=reg,manager_path=str(manager),available=manager.is_file())
-        if not classic['available']:classic['reasons'].append('Не найден файл Simatic Manager: '+str(manager))
-    except (OSError,ValueError,RuntimeError) as e:classic['reasons'].append('Не установлен STEP7 / Simatic Manager или COM: '+str(e))
-    if classic['available']:
+    if native_reader['engine'] == 'com_legacy':
         try:
-            settings=load_settings(root)
-            if not settings.classic_enabled:raise ValueError('Запусти проверку среды Simatic Manager')
-            profile=read_json(within(root,'config/classic/readiness.json'))
-            verify_engine()
-            from coordinator.classic_readiness import validate_environment
-            validate_environment(root,profile,reg,machine_fingerprint())
-            classic.update(static_ready=True,first_project_id=profile.get('canary_descriptor_id'))
-            from coordinator.classic_readiness import native_observation
-            qualified,warning=native_observation(root,profile)
-            classic['native_qualified']=qualified
-            if warning:classic['diagnostic_warning']=warning
-        except (OSError,ValueError,KeyError,RuntimeError) as e:classic['reasons'].append(str(e));classic['static_ready']=False
+            reg=registration();manager=Path(reg['dll_path']).parent/'S7tgtopx.exe'
+            classic.update(registration=reg,manager_path=str(manager),available=manager.is_file())
+            if not classic['available']:classic['reasons'].append('Не найден файл Simatic Manager: '+str(manager))
+        except (OSError,ValueError,RuntimeError) as e:classic['reasons'].append('Не установлен STEP7 / Simatic Manager или COM: '+str(e))
+        if classic['available']:
+            try:
+                settings=load_settings(root)
+                if not settings.classic_enabled:raise ValueError('Запусти проверку среды Simatic Manager')
+                profile=read_json(within(root,'config/classic/readiness.json'))
+                verify_engine()
+                from coordinator.classic_readiness import validate_environment
+                validate_environment(root,profile,reg,machine_fingerprint())
+                classic.update(static_ready=True,first_project_id=profile.get('canary_descriptor_id'))
+                from coordinator.classic_readiness import native_observation
+                qualified,warning=native_observation(root,profile)
+                classic['native_qualified']=qualified
+                if warning:classic['diagnostic_warning']=warning
+            except (OSError,ValueError,KeyError,RuntimeError) as e:classic['reasons'].append(str(e));classic['static_ready']=False
     from coordinator.tia_v17 import direct_worker_available, installed_api_directories, environment_api
     api_directories=installed_api_directories()
     tia['apis'] = {v: str(p / 'Siemens.Engineering.dll') for v,p in api_directories.items()}

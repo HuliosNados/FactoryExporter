@@ -91,7 +91,8 @@ def snapshot(workspace, *, include_removed=False):
             source = store.request(entry['job_id'])['source']
             row = {**status, **dict(entry), 'source_path':source['path'], 'source_format':source.get('format'),
                    'name':source.get('display_name') or ntpath.splitext(ntpath.basename(source['path']))[0],
-                   'exact_version':source.get('exact_version'), 'queue_result':entry['outcome']}
+                   'exact_version':source.get('exact_version'), 'classic_engine':source.get('classic_engine'),
+                   'queue_result':entry['outcome']}
             if not row['queue_result'] and status['state'] in TERMINAL:
                 row['queue_result'] = ('skipped' if status['details'].get('outcome')=='SKIPPED' else
                     {'SUCCEEDED':'success','PARTIAL':'partial'}.get(status['state'], 'error'))

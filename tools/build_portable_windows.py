@@ -90,8 +90,8 @@ def main():
         'Очередь выгрузки: нажмите «Запустить очередь». Пауза останавливает адаптер на безопасной границе; незавершённый шаг при продолжении может повториться.\n'
         'Повтор создаёт новую попытку в конце очереди. Удаление и очистка сохраняют историю и результаты.\n'
         'Simatic Manager, TIA Portal, STARTER и WinCC flexible проверяются независимо. Для просмотра RAW, LAD/FBD, паспортов приводов, экранов HMI и PDF софт Siemens не требуется.\n'
-        'Для настоящей выгрузки нужен установленный соответствующий Siemens-компонент и свежая проверка среды.\n'
-        'Classic работает с исходными проектами без обязательных копий, использует прежние skip/resume и Phase1/Phase2.\n'
+        'NativeReader выгружает STEP 7 Classic из файлов .s7p без установки Siemens. Для остальных движков проверьте требуемую среду.\n'
+        'NativeReader выполняет полную выгрузку Classic. SIMATIC Manager (COM) поддерживает довыгрузку.\n'
         'Для WinCC flexible 2008 проверьте среду SQL Server в настройках. Для MDF 611 и 782 вместе нужен SQL Server 2014. Обрабатываются только копии.\n'
         'Siemens STARTER использует 32-битный COM. Перед выгрузкой нажмите «Проверить среду STARTER». Экспорт выполняется на изолированной копии проекта .s7p.\n'
         'Каждое задание проверяет сохранность источника и завершение своих процессов; сборка сама Siemens не запускает.\n'
@@ -104,7 +104,7 @@ def main():
         'UI language auto-detects from Windows (English international default) and switches in one click from the sidebar footer or "Settings & Environment".\n'
         'No Siemens software is required on this PC to browse saved RAW packs, STL/LAD/FBD diagrams, SINAMICS Drive Passports, WinCC flexible HMI screens, PDFs, diffs, or Search Index.\n'
         'To test immediately without Siemens installed: open "Transfer (ZIP)" -> "Import" -> "Open Archive..." and import DemoLine_01_PortablePack.zip.\n'
-        'For live offline exports from .s7p / .ap* / .hmi, install the matching Siemens tool (or local SQL Server 2014 for WinCC flexible 2008) on the export workstation and run the environment check in Settings.\n'
+        'NativeReader exports STEP 7 Classic directly from .s7p without Siemens installed. For other engines, run the matching environment check in Settings.\n'
         'All exports are strictly offline and read-only: original Siemens projects are never modified and no connection to a live PLC is ever made.\n'
         'See README.md, LICENSE (MIT), and THIRD_PARTY_NOTICES.md in this folder for full documentation and license notices.\n',encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False))

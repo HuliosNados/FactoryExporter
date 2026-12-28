@@ -60,7 +60,8 @@ def make_batch(requests,name='Выгрузка проектов'):
 def batch_metadata(doc):
     return {k:doc[k] for k in ('schema','batch_id','name','created_utc')}|{'jobs':[
         {'job_id':r['request_id'],'name':r['source'].get('display_name') or ntpath.basename(r['source']['path']) or r['source']['descriptor_id'],
-         'execution_kind':r['execution_kind'],'source_format':r['source'].get('format','SIMULATED')}
+         'execution_kind':r['execution_kind'],'source_format':r['source'].get('format','SIMULATED'),
+         **({'classic_engine':r['source']['classic_engine']} if 'classic_engine' in r['source'] else {})}
         for r in doc['requests']]}
 
 
@@ -98,7 +99,10 @@ def batch_status(workspace,batch_id=None):
     for job in batch['jobs']:
         path=within(workspace,'state/jobs/status/'+job['job_id']+'.json')
         status=read_json(path) if path.exists() else {'job_id':job['job_id'],'state':'SUBMITTED','execution_kind':job['execution_kind'],'details':{}}
-        rows.append({**status,'name':job['name'],'source_format':job['source_format']})
+        row = {**status,'name':job['name'],'source_format':job['source_format']}
+        if 'classic_engine' in job:
+            row['classic_engine'] = job['classic_engine']
+        rows.append(row)
     pause_path=within(workspace,'state/jobs/pauses/'+batch_id+'.json')
     pause=read_json(pause_path) if pause_path.exists() else None
     if pause and not any(r['job_id']==pause['job_id'] and r['state']=='QUEUED' for r in rows):

@@ -64,7 +64,8 @@ TIPS={'position':'Порядок выполнения. Переносите то
 def environment(row):
     if row.get('execution_kind')=='SIMULATED':return 'Имитация'
     if row.get('execution_kind')=='OFFLINE':return 'Без запуска Siemens'
-    if row.get('source_format')=='STEP7_CLASSIC':return 'Simatic Manager'
+    if row.get('source_format')=='STEP7_CLASSIC':
+        return 'NativeReader' if row.get('classic_engine') == 'native_reader' else 'Simatic Manager'
     if row.get('source_format')=='STARTER':return 'Siemens STARTER'
     if row.get('source_format')=='WINCC_FLEXIBLE':return 'WinCC flexible 2008'
     return 'TIA Portal'+(' V'+str(row['exact_version']) if row.get('exact_version') else '')
@@ -897,7 +898,8 @@ class JobsMixin:
     def start_operator_queue(self):
         rows = (self._operator_snapshot or {}).get('rows', ())
         pending_rows = [r for r in rows if r.get('state') not in TERMINAL or r.get('pending_resume')]
-        real_pending = [r for r in pending_rows if r.get('execution_kind') not in ('SIMULATED', 'OFFLINE')]
+        real_pending = [r for r in pending_rows if r.get('execution_kind') not in ('SIMULATED', 'OFFLINE')
+                        and r.get('classic_engine') != 'native_reader']
         if not pending_rows or real_pending:
             has_classic = any(r.get('source_format') == 'STEP7_CLASSIC' for r in real_pending)
             if not self._confirm_low_memory_for_start(has_classic=has_classic):
@@ -1084,7 +1086,7 @@ class JobsMixin:
         row=next((r for r in rows if r['job_id']==identifier),None)
         live=bool(mode in ('running','pausing') and row and current and current['job_id']==identifier)
         self._export_running=live
-        self._check_live_low_memory(live)
+        self._check_live_low_memory(live and row.get('classic_engine') != 'native_reader')
         self.current_dot.set_live(live)
         show_current_details = live or mode == 'paused'
         self.current_object.setVisible(show_current_details)

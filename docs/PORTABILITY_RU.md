@@ -19,6 +19,10 @@ SHA результатов и манифестов остаются провер
 `coordinator.source_identity.project_uuid(workspace, new_path, previous_path=old_path)`.
 Равенство байтов двух проектов само по себе не объединяет их.
 
+## STEP 7 Classic
+
+NativeReader читает проекты `.s7p` на Windows без установки STEP 7 и без списка COM. Для альтернативного движка SIMATIC Manager (COM) зарегистрируйте проект в SIMATIC Manager и проверьте среду в настройках.
+
 ## Настройки ресурсов
 
 В `config/settings.json` поддерживаются `scratch_directory` и `resource_limits`.

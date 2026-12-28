@@ -40,7 +40,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Industrial Automation & PLC Engineering",
       "operatingSystem": "Windows 10, Windows 11 (x64)",
-      "softwareVersion": "0.6.2",
+      "softwareVersion": "0.6.3",
       "datePublished": "2026-12-26",
       "dateModified": "2026-12-28",
       "license": "https://opensource.org/licenses/MIT",
@@ -179,7 +179,7 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
-              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">v0.6.2 · GitHub</a></span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">v0.6.3 · GitHub</a></span>
               <span>RU · EN · DE · 中文 · ES</span>
               <time datetime="2026-12-28">28 декабря 2026</time>
             </div>
@@ -888,7 +888,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
-      <p>Windows · v0.6.2 · RU / EN / DE / 中文 / ES · 28 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <p>Windows · v0.6.3 · RU / EN / DE / 中文 / ES · 28 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span>Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </footer>
@@ -963,15 +963,12 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно перейти к объекту привода.</p>
   </template>
   <template id="latest">
-    <p class="eyebrow">28 декабря 2026 · v0.6.2</p>
+    <p class="eyebrow">28 декабря 2026 · v0.6.3</p>
     <h2>Что нового</h2>
-    <p><b>Сквозная навигация по сигналу (RAW + PDF).</b> В System Pack добавлена вкладка «Сквозная навигация» (также открывается из Project Pack кнопкой «Сигналы» и из просмотра RAW пунктом «Проследить сигнал»). Ищет по адресу (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), символу, тегу HMI и параметру привода (<code>p840</code>), разделяя подтверждённые связи и совпадения по имени.</p>
-    <p><b>Покрытие данных и выбор версий RAW.</b> Полоса PDF / HW / PLC / HMI / Привод и окно «Покрытие данных» показывают прочитанные и пропущенные файлы и текстовые страницы PDF; кнопка «Версии RAW» позволяет выбирать исторические версии проектов для карты без изменения основных версий в библиотеке.</p>
-    <p><b>Переходы с подсветкой в код и PDF.</b> Кнопка «Открыть» переходит прямо на нужную строку кода, в отфильтрованную таблицу или на страницу PDF с подсветкой буквальных совпадений и поддержкой возврата по истории.</p>
-    <p><b>MCP-инструмент <code>trace_signal</code>.</b> Совместимые ИИ-клиенты могут запрашивать сквозную трассировку сигнала по проверенному снимку локального индекса в режиме read-only.</p>
+    <p><b>NativeReader Classic v1.</b> Factory Exporter выгружает проекты STEP 7 Classic из файлов <code>.s7p</code> без установки SIMATIC Manager. Добавьте папку с проектом и запустите очередь.</p>
+    <p>Выгрузки NativeReader открываются в библиотеке как версии RAW. Объединение Project Pack сохраняет обе версии и их файлы.</p>
     <div class="row dialog-actions">
-      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">Открыть v0.6.2 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
-      <a class="action" href="#current">К этапу на карте <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
+      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">Открыть v0.6.3 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
     </div>
   </template>
   <script src="presentation.js"></script>

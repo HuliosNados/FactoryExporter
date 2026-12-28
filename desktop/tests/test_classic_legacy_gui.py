@@ -271,12 +271,20 @@ class ClassicLegacyGuiTests(unittest.TestCase):
         self.window.classic_engine_combo.setCurrentIndex(
             self.window.classic_engine_combo.findData('native_reader'))
         self.wait()
+        self.assertEqual(self.window.starter_scope.currentData(), 'plc_only')
         self.window.queue_filtered_projects()
         self.wait()
         request, = self.queue_requests()
         self.assertEqual(request['source']['classic_engine'], 'native_reader')
         self.assertEqual(request['source']['path'], self.raw[0]['LogPath'])
         self.external_mock.assert_not_called()
+        from factory_desktop.services.operator_jobs import read
+        self.window._operator_snapshot = read(self.workspace)[0]
+        with patch.object(self.window, '_confirm_low_memory_for_start',
+                          side_effect=AssertionError('NativeReader does not use the Siemens RAM gate')):
+            self.window.start_operator_queue()
+            self.wait()
+        self.launch_mock.assert_called_once()
 
     def test_com_failure_keeps_previous_snapshot_and_shows_reason(self):
         self.refresh_com()
