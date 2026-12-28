@@ -23,6 +23,24 @@ SHA результатов и манифестов остаются провер
 
 NativeReader читает проекты `.s7p` на Windows без установки STEP 7 и без списка COM. Для альтернативного движка SIMATIC Manager (COM) зарегистрируйте проект в SIMATIC Manager и проверьте среду в настройках.
 
+### Проверка NativeReader перед публикацией ZIP
+
+Распакуйте готовый ZIP в отдельную папку и запустите проверку из распакованного EXE. Передайте два локальных проекта STEP 7 Classic с известным количеством выгружаемых AWL-блоков. Для повторных прогонов используйте те же проекты и контрольные числа. Путь отчёта должен быть свободен и находиться вне каталогов проектов.
+
+```powershell
+$exe = '.\FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe'
+$checkArgs = @(
+    '--offline-native-reader-check', '"D:\Checks\native-reader.json"',
+    '--classic-projects', '"D:\Fixtures\Classic A\ProjectA.s7p"', '"D:\Fixtures\Classic B\ProjectB.s7p"',
+    '--expected-blocks', '12', '24'
+)
+$check = Start-Process -FilePath $exe -ArgumentList $checkArgs -PassThru -Wait
+Get-Content 'D:\Checks\native-reader.json'
+if ($check.ExitCode -ne 0) { throw 'NativeReader check failed' }
+```
+
+Замените пути и числа на значения для ваших тестовых проектов. Проверка проводит оба проекта через штатную очередь NativeReader, сливает два Project Pack во временной библиотеке, открывает каждую версию заново и сравнивает набор файлов и SHA-256 с квитанциями. Внутренние тестовые файлы удаляются после прогона. Для портативной сборки в отчёте должны быть `"frozen": true`, `"passed": true` и `"merged_versions": 2`.
+
 ## Настройки ресурсов
 
 В `config/settings.json` поддерживаются `scratch_directory` и `resource_limits`.

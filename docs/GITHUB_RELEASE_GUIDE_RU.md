@@ -83,7 +83,7 @@ git push -u origin main --tags
   --tia-direct-package C:\Temp\fe-tia-worker
 ```
 
-Упакуйте папку `C:\Temp\fe-release-v0.6.0` в архив `FactoryExporter-v0.6.0-win64-portable.zip` и прикрепите к релизу `v0.6.0` вместе с:
+Упакуйте папку `C:\Temp\fe-release-v0.6.0` в архив `FactoryExporter-v0.6.0-win64-portable.zip`. Для сборок со встроенной диагностикой NativeReader распакуйте готовый ZIP и запустите [проверку портативного EXE](PORTABILITY_RU.md#проверка-nativereader-перед-публикацией-zip). После проверки прикрепите архив к релизу вместе со следующими файлами.
 - `FactoryExporter-v0.6.0-win64-portable.zip` — готовое приложение без Python;
 - `samples/DemoLine_01_PortablePack.zip` — учебный синтетический пакет (`34 КБ`), чтобы проверить все экраны за 1 минуту без Siemens;
 - `SHA256SUMS.txt` (можно получить командой `Get-FileHash *.zip -Algorithm SHA256`).

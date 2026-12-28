@@ -24,7 +24,18 @@ def main():
     parser.add_argument('--workspace',type=Path)
     parser.add_argument('--queue',action='store_true',help='Open the export queue on startup')
     parser.add_argument('--offline-library-check',type=Path,help='Run isolated synthetic library acceptance and save evidence; no Siemens or real queue access')
+    parser.add_argument('--offline-native-reader-check', type=Path,
+                        help='Write a JSON report from an isolated Classic export and Project Pack merge')
+    parser.add_argument('--classic-projects', nargs=2, type=Path, metavar=('FIRST', 'SECOND'))
+    parser.add_argument('--expected-blocks', nargs=2, type=int, metavar=('FIRST', 'SECOND'))
     args=parser.parse_args()
+    if args.offline_native_reader_check is not None:
+        if args.classic_projects is None or args.expected_blocks is None:
+            parser.error('--offline-native-reader-check requires --classic-projects and --expected-blocks')
+        from factory_desktop.diagnostics.native_reader_check import run
+        return run(args.offline_native_reader_check, args.classic_projects, args.expected_blocks)
+    if args.classic_projects is not None or args.expected_blocks is not None:
+        parser.error('--classic-projects and --expected-blocks require --offline-native-reader-check')
     STATE_ROOT=within(Path(args.workspace or default_workspace()).resolve(),'state/ui')
     STATE_ROOT.mkdir(parents=True,exist_ok=True)
     if args.offline_library_check:
