@@ -90,6 +90,7 @@ def public_files(source, *, include_tests=False):
                  'desktop/app.py','desktop/requirements.txt',
                  'docs/STATUS.md','docs/UI_CHANGELOG.md','docs/UI_UX_ROADMAP.md',
                  'docs/FactoryExporter.html','docs/index.html','docs/.nojekyll',
+                 'docs/favicon.svg','docs/robots.txt','docs/sitemap.xml',
                  'docs/GITHUB_RELEASE_GUIDE_RU.md','desktop/docs/ARCHITECTURE.md',
                  '.github/PULL_REQUEST_TEMPLATE.md',
                  '.github/ISSUE_TEMPLATE/bug_report.yml',

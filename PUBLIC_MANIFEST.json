@@ -48,13 +48,13 @@
     },
     {
       "path": "README.md",
-      "bytes": 13900,
-      "sha256": "234ef54d1062ec7897c2443a9c5a0c6dd886a980e12cdd42ee075e9aa9878448"
+      "bytes": 14213,
+      "sha256": "315d7420bf5cff73fac3c49c2986e522c54da9f501b1c4c4834fb52558e3f46d"
     },
     {
       "path": "README_RU.md",
-      "bytes": 21087,
-      "sha256": "a068155bd81ae3ee5a2b53d4b5da9e24e29b857a78f0d7569cf397bc6f7b86de"
+      "bytes": 21571,
+      "sha256": "b2d868540d3f5c79b9ded29925a632c368f587d1c41bc448d600c4f9fd31d12c"
     },
     {
       "path": "SECURITY.md",
@@ -2743,8 +2743,8 @@
     },
     {
       "path": "docs/FactoryExporter.html",
-      "bytes": 156504,
-      "sha256": "0e58ad23058c4782cbed81912dcaae2fee566730bc4c17e05ace420b20947e98"
+      "bytes": 694,
+      "sha256": "8d40082bd422c4069b181a8d20b395d65359e7a689d62287a0acb921c72b4826"
     },
     {
       "path": "docs/GITHUB_RELEASE_GUIDE_RU.md",
@@ -2777,9 +2777,19 @@
       "sha256": "9430259dc9c89131d53bb41539cd1c280d4fb7e4d80630d65433b313624e819e"
     },
     {
+      "path": "docs/favicon.svg",
+      "bytes": 381,
+      "sha256": "575bd8f458a5c8231cf8d3e3381b3527c3482989added16219e85f1469ec10b2"
+    },
+    {
       "path": "docs/index.html",
-      "bytes": 533,
-      "sha256": "f01dbb0c17688f4696ee1454ab6d647c61473272eef16e64ac550ad2b37d4737"
+      "bytes": 161998,
+      "sha256": "a6836e18c962755b97b35fe630cf65d584155d25fa6e3a632a6802b27db8c3f1"
+    },
+    {
+      "path": "docs/robots.txt",
+      "bytes": 95,
+      "sha256": "a7b6d2691e6ff299b835fda1b2dc83c5102e2dca827a53dafd026a3d246eb76d"
     },
     {
       "path": "docs/screenshots/01_lad_fbd_viewer.png",
@@ -2830,6 +2840,16 @@
       "path": "docs/screenshots/en/05_zip_transfer_conflicts.png",
       "bytes": 84214,
       "sha256": "fefe5d7de1a10426ea0e137316545d24886e8ed6b9ea4256e24f925ab8665010"
+    },
+    {
+      "path": "docs/screenshots/social_preview.png",
+      "bytes": 221308,
+      "sha256": "86bea08523d30781252c654654bcfb06fc60aea941ed67a31b5fc53b8e77561d"
+    },
+    {
+      "path": "docs/sitemap.xml",
+      "bytes": 681,
+      "sha256": "54c34510693509a1e146df9929ad61df215348a55de3722cbc50ab7bc00438e9"
     },
     {
       "path": "native/KT4_BULK_FIRST_0.2_CONTINUATION/src/BulkFirst.cs",
@@ -2998,8 +3018,8 @@
     },
     {
       "path": "tools/public_distribution.py",
-      "bytes": 10778,
-      "sha256": "dc4f7efaef37e22ff56a35f410b42c0573ac231ea4458ec70e669b71a16af67c"
+      "bytes": 10852,
+      "sha256": "244a6c481f163adab00ded78eb292df0486729fb00e1c4948ecb875525c066c5"
     },
     {
       "path": "tools/retry_tia_diagnostic_fixes.py",

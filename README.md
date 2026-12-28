@@ -4,7 +4,7 @@
 
 # Factory Exporter
 
-**Offline Siemens PLC, HMI & Drive Engineering Library — no Siemens software required to browse.**
+**Offline Siemens PLC, HMI & Drive Engineering Library (`FactoryExporter`) — no Siemens software required to browse.**
 
 Export **STEP 7 Classic**, **TIA Portal**, **Siemens STARTER (SINAMICS)**, and **WinCC flexible 2008** projects read-only into a portable engineering library. Inspect **STL / LAD / FBD** *(or **AWL / KOP / FUP**)*, drive passports, HMI screens, and PDF schematics on any Windows laptop, compare versions semantically, search signals across the entire line, and prepare clean context for AI chats or MCP.
 
@@ -31,7 +31,7 @@ If you work with industrial automation, you know the pain:
 1. Export once on the engineering workstation (strictly **offline & read-only** — original projects stay untouched, never connects to a live PLC).
 2. Carry the verified **Project Pack / System Pack** (or portable ZIP) to **any Windows laptop** — no Siemens installation needed to browse, compare, search, or export for AI.
 
-> **Interactive browser overview & roadmap:** Open **[Factory Exporter Live Presentation (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)** (or open [`docs/FactoryExporter.html`](docs/FactoryExporter.html) locally in any browser — 100% self-contained, works offline).
+> **Interactive browser overview & roadmap:** Open **[Factory Exporter Live Presentation (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)** (or open [`docs/index.html`](docs/index.html) locally in any browser — 100% self-contained, works offline).
 
 ---
 
@@ -157,9 +157,9 @@ This repository includes a tiny (`~34 KB`), 100% synthetic demo archive: [`sampl
 </details>
 
 <details>
-<summary><b>Do I need Siemens software installed on every computer?</b></summary>
+<summary><b>Can I open or view a Siemens .s7p, TIA Portal (.ap13–.ap18), or WinCC flexible (.hmi) project without Siemens software installed?</b></summary>
 
-**No.** You only need the compatible Siemens tool (or local SQL Server for WinCC flexible 2008) on the PC where you run the initial export. Browsing RAW, viewing LAD/FBD/HMI/drives, comparing versions, reading PDFs, searching the Search Index, and exporting AI packs work on **any Windows PC without Siemens installed**.
+**Yes — once exported.** You run a read-only export once on a workstation with the matching Siemens tool (or local SQL Server for WinCC flexible 2008 — WinCC flexible itself never needs to be launched). After that, the resulting **Project Pack / System Pack** (or portable ZIP) opens on **any Windows 10/11 PC with zero Siemens software installed**, including offline **STL / LAD / FBD** (`AWL / KOP / FUP`) diagrams, **SINAMICS G120/S120** drive passports, **WinCC flexible** screens/tags/VBScript, PDF schematics, semantic version diff, and cross-system **Signal Trace**.
 </details>
 
 <details>
@@ -179,7 +179,7 @@ Yes. See [`docs/PORTABILITY_RU.md`](docs/PORTABILITY_RU.md) and [`docs/GITHUB_RE
 ## Documentation
 
 - [Russian README (`README_RU.md`)](README_RU.md)
-- [Interactive HTML Overview & Roadmap (`docs/FactoryExporter.html`)](docs/FactoryExporter.html) · [Live on GitHub Pages (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)
+- [Interactive HTML Overview & Roadmap (`docs/index.html`)](docs/index.html) · [Live on GitHub Pages (EN / RU)](https://huliosnados.github.io/FactoryExporter/?lang=en)
 - [Portability & Environment Setup (`docs/PORTABILITY_RU.md`)](docs/PORTABILITY_RU.md)
 - [WinCC flexible 2008 Technical Guide (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Architecture (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)

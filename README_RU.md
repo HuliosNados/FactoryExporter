@@ -4,7 +4,7 @@
 
 # Factory Exporter
 
-**Офлайн-библиотека проектов Siemens (STEP 7 Classic, TIA Portal, SINAMICS STARTER, WinCC flexible) — просматривай проекты на обычном ноутбуке без установленного софта Siemens.**
+**Офлайн-библиотека проектов Siemens (`FactoryExporter`: STEP 7 Classic, TIA Portal, SINAMICS STARTER, WinCC flexible) — просматривай проекты на обычном ноутбуке без установленного софта Siemens.**
 
 Выгружайте проекты ПЛК, приводов и панелей оператора в режиме «только чтение», открывайте схемы **LAD / FBD / AWL**, паспорта приводов, экраны HMI и PDF-чертежи на любом ПК с Windows, сравнивайте версии по смыслу, ищите сигнал по всей линии и готовьте контекст для ИИ-чата или MCP.
 
@@ -31,7 +31,7 @@
 1. Один раз выгружаете проект на инженерном ПК (строго **офлайн и read-only** — без подключения к рабочему ПЛК и без изменения исходников).
 2. Переносите проверенный пакет (**Project Pack / System Pack** или переносимый ZIP) на **любой ноутбук с Windows** — софт Siemens для просмотра, сравнения, поиска и работы с ИИ больше не нужен.
 
-> **Интерактивная презентация и дорожная карта:** откройте **[живое демо в браузере (RU / EN на GitHub Pages)](https://huliosnados.github.io/FactoryExporter/?lang=ru)** или локальный файл [`docs/FactoryExporter.html`](docs/FactoryExporter.html) — работает полностью автономно без интернета.
+> **Интерактивная презентация и дорожная карта:** откройте **[живое демо в браузере (RU / EN на GitHub Pages)](https://huliosnados.github.io/FactoryExporter/?lang=ru)** или локальный файл [`docs/index.html`](docs/index.html) — работает полностью автономно без интернета.
 
 ---
 
@@ -157,9 +157,9 @@ cd FactoryExporter
 </details>
 
 <details>
-<summary><b>На каком компьютере нужен софт Siemens?</b></summary>
+<summary><b>Можно ли открыть проект STEP 7 (.s7p), TIA Portal (.ap13–.ap18) или WinCC flexible (.hmi) без установленного софта Siemens?</b></summary>
 
-Совместимая среда Siemens (или локальный SQL Server для WinCC flexible 2008) нужна только там, где запускается выгрузка. Просматривать сохранённые RAW, схемы LAD/FBD, паспорта приводов, экраны HMI, PDF и сравнивать версии можно на **любом Windows-ноутбуке без Siemens**.
+**Да — после однократной выгрузки.** Совместимая среда Siemens (или локальный SQL Server для WinCC flexible 2008 — саму среду WinCC flexible запускать не нужно) требуется только один раз на инженерном ПК для read-only выгрузки. Готовый пакет (**Project Pack / System Pack** или переносимый ZIP) открывается на **любом Windows-ноутбуке без Siemens**: доступны схемы **AWL / LAD / FBD**, паспорта приводов **SINAMICS**, экраны/теги/VBScript **WinCC flexible**, PDF-чертежи, семантический diff, сквозная навигация по сигналу и локальный поиск.
 </details>
 
 <details>
@@ -180,7 +180,7 @@ cd FactoryExporter
 ## Документация
 
 - [English README (`README.md`)](README.md)
-- [Интерактивная презентация и дорожная карта (`docs/FactoryExporter.html`)](docs/FactoryExporter.html) · [Открыть на GitHub Pages (RU / EN)](https://huliosnados.github.io/FactoryExporter/?lang=ru)
+- [Интерактивная презентация и дорожная карта (`docs/index.html`)](docs/index.html) · [Открыть на GitHub Pages (RU / EN)](https://huliosnados.github.io/FactoryExporter/?lang=ru)
 - [Переносимость и настройка сред (`docs/PORTABILITY_RU.md`)](docs/PORTABILITY_RU.md)
 - [Техническое руководство WinCC flexible 2008 (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Архитектура (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)
