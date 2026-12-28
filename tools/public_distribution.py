@@ -92,6 +92,7 @@ def public_files(source, *, include_tests=False):
                  'docs/FactoryExporter.html','docs/index.html','docs/en.html','docs/.nojekyll',
                  'docs/presentation.css','docs/presentation.js',
                  'docs/favicon.svg','docs/robots.txt','docs/sitemap.xml',
+                 'docs/9f1ba80a76204e70acdcb43ad602ae88.txt',
                  'docs/GITHUB_RELEASE_GUIDE_RU.md','desktop/docs/ARCHITECTURE.md',
                  '.github/PULL_REQUEST_TEMPLATE.md',
                  '.github/ISSUE_TEMPLATE/bug_report.yml',
