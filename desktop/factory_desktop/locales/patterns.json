@@ -2915,5 +2915,47 @@
     "de": "Gespeicherte Projekteinstellungen: {0}.",
     "zh": "已保存的项目单独设置数：{0}。",
     "es": "Configuraciones por proyecto guardadas: {0}."
+  },
+  {
+    "regex": "^Резервная копия создана и проверена: (.+)$",
+    "en": "Backup created and verified: {0}",
+    "de": "Sicherung erstellt und geprüft: {0}",
+    "zh": "备份已创建并校验完成：{0}",
+    "es": "Copia creada y verificada: {0}"
+  },
+  {
+    "regex": "^Импортировано копий: (\\d+)$",
+    "en": "Imported backups: {0}",
+    "de": "Importierte Sicherungen: {0}",
+    "zh": "已导入备份：{0}",
+    "es": "Copias importadas: {0}"
+  },
+  {
+    "regex": "^Повреждённых копий: (\\d+)$",
+    "en": "Corrupted backups: {0}",
+    "de": "Beschädigte Sicherungen: {0}",
+    "zh": "损坏的备份：{0}",
+    "es": "Copias dañadas: {0}"
+  },
+  {
+    "regex": "^Обнаружены незавершённые черновики публикации: (\\d+)$",
+    "en": "Incomplete publication drafts detected: {0}",
+    "de": "Unvollständige Veröffentlichungsentwürfe gefunden: {0}",
+    "zh": "检测到未完成的发布草稿：{0}",
+    "es": "Borradores de publicación incompletos detectados: {0}"
+  },
+  {
+    "regex": "^Копия извлечена и проверена по SHA-256 \\((\\d+) файлов\\): (.+)$",
+    "en": "Backup extracted and SHA-256 verified ({0} files): {1}",
+    "de": "Sicherung extrahiert und per SHA-256 geprüft ({0} Dateien): {1}",
+    "zh": "备份已提取并通过 SHA-256 校验（{0} 个文件）：{1}",
+    "es": "Copia extraída y verificada con SHA-256 ({0} archivos): {1}"
+  },
+  {
+    "regex": "^Обнаружено повреждение архива: (.+)$",
+    "en": "Archive corruption detected: {0}",
+    "de": "Archivbeschädigung erkannt: {0}",
+    "zh": "检测到归档损坏：{0}",
+    "es": "Se detectó corrupción en el archivo: {0}"
   }
 ]

@@ -426,6 +426,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._classic_history_refs=None
         self._classic_history_dirty=False
         self._live_stop_pending=False
+        self._backup_running=False
         self.tasks=Tasks(self); self._close_pending=False; self.tasks.idle.connect(self._finish_close); self.verifications=[]; self.dialogs=[]; self.local_log=[]; self.local_jobs=[]; self.live_jobs=[]
         from factory_desktop.services.project_browser import load_browser_config
         self.browser_config_error=None
@@ -485,6 +486,14 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.pages=QStackedWidget(); content_layout.addWidget(self.pages,1)
         self.build_overview(); self.build_projects(); self.build_raws(); self.build_jobs(); self.build_checks(); self.build_statistics(); self.build_log(); self.build_settings()
         self.engineering_browser.attach_shell(self.header_layout)
+        self.create_backup_button = button('Создать копию', self.create_project_backup)
+        self.create_backup_button.setObjectName('smallGhost')
+        self.create_backup_button.setToolTip('Создать проверяемый архив ZIP64 для выбранного закрытого проекта')
+        self.backup_history_button = button('История копий', self.open_backup_history)
+        self.backup_history_button.setObjectName('smallGhost')
+        self.backup_history_button.setToolTip('Открыть историю резервных копий проектов и безопасное извлечение')
+        self.header_layout.addWidget(self.create_backup_button)
+        self.header_layout.addWidget(self.backup_history_button)
         self.header_layout.addWidget(self.refresh_button)
         self.engineering_browser.route_changed.connect(self._library_heading)
         self.engineering_browser.package_count_changed.connect(lambda count:self.nav.set_badge(ShellSection.CATALOGUE,count))
@@ -647,6 +656,12 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             self.starter_scope.retranslate()
         self.shell_back.setText(tr('← Назад'))
         self.shell_back.setAccessibleName(tr('Назад в библиотеке'))
+        if hasattr(self, 'create_backup_button'):
+            self.create_backup_button.setText(tr('Создать копию'))
+            self.create_backup_button.setToolTip(tr('Создать проверяемый архив ZIP64 для выбранного закрытого проекта'))
+        if hasattr(self, 'backup_history_button'):
+            self.backup_history_button.setText(tr('История копий'))
+            self.backup_history_button.setToolTip(tr('Открыть историю резервных копий проектов и безопасное извлечение'))
         retranslate_widget_tree(self)
         self.update_refresh_button()
         self._refresh_shell_ram()
@@ -952,7 +967,98 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.source_picker.source_filter_changed.connect(self.filter_projects)
         self.environment_filter.currentIndexChanged.connect(lambda _idx: self.change_environment(self._selected_environment()))
         self.project_table.doubleClicked.connect(self.open_project)
+        self.project_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.project_table.customContextMenuRequested.connect(self._show_project_context_menu)
         self.update_path_controls()
+
+    def _show_project_context_menu(self, pos):
+        index = self.project_table.indexAt(pos)
+        row = self.project_proxy.record(index) if index.isValid() else self.selected_project()
+        menu = QMenu(self.project_table)
+        act_backup = menu.addAction(tr('Создать копию'))
+        act_backup.setEnabled(bool(row) and not self._backup_running)
+        act_backup.triggered.connect(lambda: self.create_project_backup(project=row))
+        act_history = menu.addAction(tr('История копий'))
+        act_history.triggered.connect(lambda: self.open_backup_history(project=row))
+        menu.exec(self.project_table.viewport().mapToGlobal(pos))
+
+    def create_project_backup(self, *, project=None):
+        """Create a verified ZIP64 backup for the focused or selected closed project."""
+        if self._backup_running:
+            return
+        from coordinator import backup_vault
+        from coordinator.settings import load_settings, set_plc_backup_vault
+        from factory_desktop.ui.backup_history import format_backup_error
+
+        target = project or self.selected_project()
+        if not target:
+            checked = self.selected_projects()
+            target = checked[0] if checked else None
+        if not target or not target.get('path'):
+            self.statusBar().showMessage(tr('Выберите проект в таблице, чтобы создать резервную копию.'), 6000)
+            return
+
+        try:
+            vault = load_settings(self.workspace).plc_backup_vault
+        except (OSError, ValueError):
+            vault = None
+        if vault is None:
+            chosen = QFileDialog.getExistingDirectory(
+                self, tr('Выберите папку хранилища резервных копий проектов')
+            )
+            if not chosen:
+                return
+            try:
+                vault = set_plc_backup_vault(self.workspace, chosen).plc_backup_vault
+            except (OSError, ValueError) as exc:
+                msg = format_backup_error(str(exc))
+                self.statusBar().showMessage(msg, 8000)
+                QMessageBox.warning(self, tr('Создание резервной копии'), msg)
+                return
+
+        src_path = str(target['path'])
+        display_name = str(target.get('display_name') or target.get('name') or Path(src_path).stem)
+        self._backup_running = True
+        self.create_backup_button.setEnabled(False)
+        self.statusBar().showMessage(tr('Создание и проверка архива ZIP64…'))
+
+        def _done(res):
+            self._backup_running = False
+            self.create_backup_button.setEnabled(True)
+            if res.get('status') == 'NO_CHANGES':
+                msg = tr('Изменений не обнаружено — актуальная копия уже сохранена.')
+            else:
+                msg = tr('Резервная копия создана и проверена: {name}').format(name=display_name)
+            self.log(msg)
+            self.statusBar().showMessage(msg, 8000)
+
+        def _fail(error):
+            self._backup_running = False
+            self.create_backup_button.setEnabled(True)
+            msg = format_backup_error(error)
+            self.log(f'Backup failed: {error}')
+            self.statusBar().showMessage(msg, 8000)
+            QMessageBox.warning(self, tr('Создание резервной копии'), msg)
+
+        self.tasks.start(
+            lambda: backup_vault.create_backup(
+                self.workspace, vault, src_path, display_name=display_name, source_origin='manual_1click'
+            ),
+            _done,
+            _fail,
+        )
+
+    def open_backup_history(self, *, project=None):
+        """Open the PLC project backup history and safe extraction dialog."""
+        from factory_desktop.ui.backup_history import ProjectBackupHistoryDialog
+
+        dlg = ProjectBackupHistoryDialog(
+            self.workspace,
+            parent=self,
+            initial_project=project or self.selected_project(),
+            tasks=self.tasks,
+        )
+        dlg.exec()
 
     def _toggle_project_inspector(self, expanded):
         """Return the width to the table and restore the last inspector size."""
@@ -1932,6 +2038,11 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.title.setText(title)
         self.title.setToolTip(title)
         self._library_heading()
+        projects_visible = (index == 1)
+        if hasattr(self, 'create_backup_button'):
+            self.create_backup_button.setVisible(projects_visible)
+        if hasattr(self, 'backup_history_button'):
+            self.backup_history_button.setVisible(projects_visible)
         self.update_refresh_button()
         if hasattr(self,'worker_status_label'):self._render_bottom_status()
         if index == 4:

@@ -148,6 +148,7 @@ class Settings:
     classic_engine: str = DEFAULT_CLASSIC_ENGINE
     verification_policy: dict = field(default_factory=lambda: dict(DEFAULT_VERIFICATION_POLICY))
     project_overrides: dict = field(default_factory=dict)
+    plc_backup_vault: Path | None = None
 
 
 def load_settings(path: Path) -> Settings:
@@ -162,9 +163,9 @@ def load_settings(path: Path) -> Settings:
     doc=read_json(config) if config.exists() else {'schema':'factory-settings-v1'}
     allowed_doc = {
         'schema', 'native_enabled', 'classic_enabled', 'classic_engine', 'environment_profile',
-        'campaign_profile', 'backup_destination', 'scratch_directory', 'resource_limits',
-        'legacy_imports', 'allow_low_memory', 'low_memory_policy', 'winccflex_sql_instance',
-        'verification_policy', 'project_overrides',
+        'campaign_profile', 'backup_destination', 'plc_backup_vault', 'scratch_directory',
+        'resource_limits', 'legacy_imports', 'allow_low_memory', 'low_memory_policy',
+        'winccflex_sql_instance', 'verification_policy', 'project_overrides',
     }
     if doc.get('schema')!='factory-settings-v1' or set(doc)-allowed_doc:
         raise ValueError('SETTINGS_SCHEMA')
@@ -184,6 +185,7 @@ def load_settings(path: Path) -> Settings:
         allow_low_memory = True
     def profile(k):return within(root,doc[k]) if doc.get(k) else None
     backup=Path(doc['backup_destination']).absolute() if doc.get('backup_destination') else None
+    plc_backup_vault=Path(doc['plc_backup_vault']).resolve() if doc.get('plc_backup_vault') else None
     scratch=Path(doc['scratch_directory']).resolve() if doc.get('scratch_directory') else None
     limits=_validate_resource_limits(doc.get('resource_limits',{}))
     verification_policy=_validate_verification_policy(doc.get('verification_policy'))
@@ -195,7 +197,7 @@ def load_settings(path: Path) -> Settings:
         root, within(root, 'state/jobs'), enabled, profile('environment_profile'),
         profile('campaign_profile'), backup, classic_enabled, scratch, limits,
         allow_low_memory, instance.split('\\')[-1].upper(), low_memory_policy,
-        classic_engine, verification_policy, project_overrides,
+        classic_engine, verification_policy, project_overrides, plc_backup_vault,
     )
 
 
@@ -218,6 +220,7 @@ def effective_settings_for_source(path: Path, source_path: str | Path | None) ->
         base.campaign_profile, base.backup_destination, base.classic_enabled, scratch,
         merged_limits, base.allow_low_memory, base.winccflex_sql_instance,
         base.low_memory_policy, engine, merged_policy, base.project_overrides,
+        base.plc_backup_vault,
     )
 
 
@@ -283,6 +286,26 @@ def set_scratch_directory(path: Path, directory: str | Path | None) -> Settings:
         doc['scratch_directory'] = str(resolved)
     else:
         doc.pop('scratch_directory', None)
+    atomic_json(config, doc)
+    return load_settings(root)
+
+
+def set_plc_backup_vault(path: Path, directory: str | Path | None) -> Settings:
+    """Persist or clear the PLC project backup vault directory (must not overlap workspace)."""
+    root, config, doc = _load_doc(path)
+    raw = str(directory or '').strip()
+    if raw:
+        resolved = no_links(Path(raw).resolve())
+        if resolved.exists() and not resolved.is_dir():
+            raise ValueError('PLC_BACKUP_VAULT_NOT_DIR')
+        root_cf = str(root).casefold()
+        res_cf = str(resolved).casefold()
+        if (resolved == root or resolved.is_relative_to(root) or root.is_relative_to(resolved)
+                or res_cf == root_cf):
+            raise ValueError('BACKUP_PATH_OVERLAP')
+        doc['plc_backup_vault'] = str(resolved)
+    else:
+        doc.pop('plc_backup_vault', None)
     atomic_json(config, doc)
     return load_settings(root)
 
