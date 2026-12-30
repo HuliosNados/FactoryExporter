@@ -8,6 +8,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 
+from coordinator.ai_pack import parse_classic_symbol_line
 from coordinator.classic_legacy import path_key
 from coordinator.files import within
 from factory_desktop.workers.cancellation import check_cancelled
@@ -202,12 +203,9 @@ def _asc_rows(data):
     symbols = []
     for line in text.splitlines():
         check_cancelled()
-        if len(line) < 40 or not re.match(r'^\d{3}', line):
-            continue
-        symbol, address = line[4:28].strip(), line[28:40].strip()
-        if symbol and address:
-            symbols.append({'Symbol': symbol, 'Address': address,
-                            'DataType': line[40:50].strip(), 'Comment': line[50:].strip()})
+        if row := parse_classic_symbol_line(line):
+            symbols.append({'Symbol': row['symbol'], 'Address': row['address'],
+                            'DataType': row['data_type'], 'Comment': row['comment']})
     return symbols
 
 

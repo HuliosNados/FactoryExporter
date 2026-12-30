@@ -544,17 +544,28 @@ class ProjectDelegate(QStyledItemDelegate):
     def __init__(self, parent):
         super().__init__(parent)
         self.changed_key = None
+        self._changed_row = -1
         self.animation = QVariantAnimation(self)
         self.animation.setDuration(150)
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(1.0)
-        self.animation.valueChanged.connect(lambda _: parent.viewport().update())
+        self.animation.valueChanged.connect(self._update_check_cell)
         parent.model().sourceModel().dataChanged.connect(self.animate_check)
+
+    def _update_check_cell(self, _):
+        view = self.parent()
+        if self._changed_row >= 0:
+            proxy_idx = view.model().mapFromSource(view.model().sourceModel().index(self._changed_row, 0))
+            if proxy_idx.isValid():
+                view.viewport().update(view.visualRect(proxy_idx))
+                return
+        view.viewport().update()
 
     def animate_check(self, first, last, roles):
         from factory_desktop.ui.motion import motion_enabled
         if first != last or Qt.ItemDataRole.CheckStateRole not in roles or not motion_enabled():
             return
+        self._changed_row = first.row()
         self.changed_key = self.parent().model().sourceModel().visible_rows[first.row()].get('_key')
         self.animation.stop()
         self.animation.start()

@@ -255,26 +255,137 @@ def remove_source_waiting(workspace, source):
     return len(identifiers)
 
 
-def _repeat_document(store, identifier):
+def _timeout_limit_key(doc, old):
+    """Return the primary timeout resource_limits key for a request/status."""
+    fmt = doc.get('source', {}).get('format')
+    err = str((old.get('details') or {}).get('error') or '')
+    if fmt == 'TIA_PORTAL':
+        if 'PORTAL_START' in err or 'OPEN' in err:
+            return 'tia_open_timeout_seconds'
+        return 'tia_total_timeout_seconds'
+    if fmt == 'STARTER':
+        return 'starter_timeout_seconds'
+    if fmt == 'WINCC_FLEXIBLE':
+        return 'winccflex_timeout_seconds'
+    return 'classic_timeout_seconds'
+
+
+def _refresh_request_source_pins(doc):
+    """Recompute read-only source SHA-256 and container manifest pins for an explicit retry."""
+    from .files import digest, source_path
+    source = doc['source']
+    path = source_path(source['path'])
+    if not path.is_file():
+        raise ValueError('SOURCE_FILE_MISSING')
+    source['expected_sha256'] = digest(path)
+    fmt = source.get('format')
+    if fmt == 'TIA_PORTAL' and source.get('container_manifest_sha256'):
+        from .tia_v17 import direct_source_manifest
+        source['container_manifest_sha256'] = direct_source_manifest(path)['direct_source_sha256']
+    elif fmt == 'STARTER' and source.get('container_manifest_sha256'):
+        from .starter_export import starter_container_manifest
+        _, pin = starter_container_manifest(path)
+        source['container_manifest_sha256'] = pin
+    elif fmt == 'WINCC_FLEXIBLE' and source.get('container_manifest_sha256'):
+        from .winccflex_export import inventory, manifest
+        panels, _ = inventory(path)
+        source['container_manifest_sha256'] = manifest(path, panels)
+
+
+def _repeat_document(store, identifier, *, overrides=None):
     old=store.status(identifier);doc=copy.deepcopy(store.request(identifier))
     if old['state'] not in TERMINAL:raise ValueError('REPEAT_PROCESSED_ONLY')
     d=old['details']
     if doc['execution_kind']=='NATIVE' and (d.get('native_launch_attempted') or d.get('native_manager_launch_attempted') or d.get('native_job_path') or d.get('tia_native_run') or d.get('classic_job_path') or old['state']=='INTERRUPTED') and not old['cleanup_proven']:
         raise ValueError('NATIVE_CLEANUP_REVIEW_REQUIRED')
+    opts = dict(overrides or {})
     from .classic_legacy import is_legacy_request,legacy_retry_request
-    from .classic_native_reader import is_classic_direct_request
+    from .classic_native_reader import CLASSIC_NATIVE_SELECTION, is_classic_direct_request
+    if opts.get('classic_engine') in ('native_reader', 'com_legacy') and doc['source'].get('format') == 'STEP7_CLASSIC':
+        target_engine = opts['classic_engine']
+        if target_engine == 'native_reader':
+            doc['selection'] = copy.deepcopy(CLASSIC_NATIVE_SELECTION)
+            doc['operation'] = 'create'
+            doc['checkpoint'] = None
+            doc['source']['classic_engine'] = 'native_reader'
+            doc['source']['classic_mode'] = 'full'
+            doc['source'].pop('com_log_path', None)
+        else:
+            com_log = opts.get('com_log_path') or doc['source'].get('com_log_path') or str(Path(doc['source']['path']).parent)
+            doc['selection'] = [{'object_id': 'CLASSIC_PROJECT_LEGACY_FULL', 'owner': 'PROJECT_SCOPE', 'software': 'STEP7_CLASSIC'}]
+            doc['operation'] = 'create'
+            doc['checkpoint'] = None
+            doc['source']['classic_engine'] = 'com_legacy'
+            doc['source']['classic_mode'] = opts.get('classic_mode') or 'full'
+            doc['source']['com_log_path'] = str(com_log)
+    if opts.get('tia_mode') in ('compact', 'full') and doc['source'].get('format') == 'TIA_PORTAL':
+        doc['source']['tia_mode'] = opts['tia_mode']
+    if opts.get('refresh_source_hash'):
+        _refresh_request_source_pins(doc)
     if doc['execution_kind']=='NATIVE' and doc['source'].get('format')=='STEP7_CLASSIC' and not is_classic_direct_request(doc):
         raise ValueError('Выберите исходный проект из списка Simatic Manager. Повтор прежнего маршрута с копией не поддерживается.')
-    if is_legacy_request(doc) and old['state']=='PARTIAL':return legacy_retry_request(doc,old)
+    retry_stage = opts.get('retry_stage')
+    if retry_stage == 'full' and is_legacy_request(doc):
+        doc['operation'] = 'create'
+        doc['checkpoint'] = None
+        doc['source']['classic_mode'] = 'full'
+    elif is_legacy_request(doc) and (old['state']=='PARTIAL' or retry_stage == 'recovery'):
+        return legacy_retry_request(doc,old)
     doc.update(request_id=str(uuid.uuid4()))
     # Interrupted partial native runs have no sealed checkpoint. Reusing their
     # original request preserves engine cache behaviour, never invents a seal.
     return validate_request(doc)
 
 
-def repeat(workspace, identifier):
+def repeat(workspace, identifier, *, overrides=None):
+    opts = dict(overrides or {})
     with _open(workspace) as store:
-        doc=_repeat_document(store,identifier)
+        old = store.status(identifier)
+        base_doc = store.request(identifier)
+        source_path_str = (base_doc.get('source') or {}).get('path', '')
+        display_name = (base_doc.get('source') or {}).get('display_name', '')
+        if opts.get('timeout_multiplier') or opts.get('resource_limits') or opts.get('scratch_directory') is not None:
+            from .settings import (
+                DEFAULT_TIMEOUT_LIMITS,
+                effective_settings_for_source,
+                save_project_override,
+                set_resource_limits,
+                set_scratch_directory,
+            )
+            eff = effective_settings_for_source(workspace, source_path_str)
+            new_limits = dict(eff.resource_limits)
+            if opts.get('timeout_multiplier'):
+                mult = float(opts['timeout_multiplier'])
+                key = _timeout_limit_key(base_doc, old)
+                current_val = int(new_limits.get(key, DEFAULT_TIMEOUT_LIMITS.get(key, 1800)))
+                new_limits[key] = min(86400, max(current_val + 60, int(round(current_val * mult))))
+            if opts.get('resource_limits'):
+                new_limits.update(opts['resource_limits'])
+            if opts.get('save_for_project', True) and source_path_str:
+                save_kwargs = dict(display_name=display_name, resource_limits=new_limits)
+                if 'scratch_directory' in opts:
+                    save_kwargs['scratch_directory'] = opts['scratch_directory']
+                if opts.get('classic_engine'):
+                    save_kwargs['classic_engine'] = opts['classic_engine']
+                if opts.get('tia_mode'):
+                    save_kwargs['tia_mode'] = opts['tia_mode']
+                save_project_override(workspace, source_path_str, **save_kwargs)
+            else:
+                if new_limits:
+                    set_resource_limits(workspace, new_limits)
+                if 'scratch_directory' in opts:
+                    set_scratch_directory(workspace, opts['scratch_directory'])
+        elif opts.get('save_for_project') and source_path_str and (opts.get('classic_engine') or opts.get('tia_mode')):
+            from .settings import save_project_override
+            save_project_override(
+                workspace, source_path_str, display_name=display_name,
+                classic_engine=opts.get('classic_engine', ...),
+                tia_mode=opts.get('tia_mode', ...),
+            )
+        if opts.get('allow_low_memory'):
+            from .settings import set_allow_low_memory
+            set_allow_low_memory(workspace, True)
+        doc=_repeat_document(store,identifier,overrides=opts)
         entry=store.db.execute('SELECT source_root FROM operator_queue WHERE job_id=?',(identifier,)).fetchone()
     return append_requests(workspace,[doc],[entry[0] if entry else ''])
 

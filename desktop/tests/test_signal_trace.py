@@ -48,6 +48,77 @@ def symbols(*rows):
 
 
 class SignalTraceEngineTests(unittest.TestCase):
+    def test_tia_connection_joins_only_unique_matching_cpu_endpoint(self):
+        for slot, duplicate, linked in [('2', False, True), ('3', False, False), ('2', True, False),
+                                        ('', False, False)]:
+            graph = SignalGraph()
+            graph.register_project('p', 'Test', 'TIA_PORTAL', 'v')
+
+            def add(name, text, controller=''):
+                graph.ingest_member(project_pack_id='p', version_id='v', environment='TIA_PORTAL',
+                                    member=name, text=text, raw_sha256='sha', controller=controller)
+
+            inventory = []
+            for index in range(2 if duplicate else 1):
+                path = f'/Devices[{index}]/Items[0]'
+                owner = f'cpu{index}'
+                inventory.extend([
+                    dict(native_path=path, attributes=dict(Classification='CPU', PositionNumber=2)),
+                    dict(native_path=path + '/DeviceItems[0]/Service:NetworkInterface/Nodes[0]',
+                         native_type='Siemens.Engineering.HW.Node', attributes=dict(Address='192.0.2.1')),
+                    dict(native_path=path + '/SoftwareContainerOwner/ProgramInstance/Tags',
+                         native_type='Siemens.Engineering.SW.Tags.PlcTag', controller_or_hmi_id=owner),
+                ])
+                add(owner + '.xml', '<Document><SW.Tags.PlcTag><AttributeList><Name>Input</Name>'
+                    '<LogicalAddress>%I0.0</LogicalAddress></AttributeList></SW.Tags.PlcTag></Document>', owner)
+            add('objects.jsonl', '\n'.join(map(json.dumps, inventory)))
+            pairs = ''.join(f'<Hmi.Communication.NameValuePair><AttributeList><Name>{key}</Name>'
+                            f'<Value>{value}</Value></AttributeList></Hmi.Communication.NameValuePair>'
+                            for key, value in [('RemStAddress', '192.0.2.1'), ('Rack', '0'), ('Slot', slot)])
+            add('link.xml', '<Document><Hmi.Communication.Connection><AttributeList><Name>Line</Name>'
+                '<InterfaceType>ETHERNET</InterfaceType></AttributeList>' + pairs +
+                '</Hmi.Communication.Connection></Document>' if slot else '<Document/>', 'panel')
+            add('tag.xml', '<Document><Hmi.Tag.Tag><AttributeList><Name>PanelInput</Name>'
+                '<LogicalAddress>%I0.0</LogicalAddress></AttributeList><LinkList>'
+                '<Connection><Name>Line</Name></Connection></LinkList></Hmi.Tag.Tag></Document>', 'panel')
+            for source in (graph, SignalGraph.from_cache_dict(graph.to_cache_dict())):
+                result = source.trace('PanelInput')
+                self.assertEqual('SYMBOL' in result['summary']['stages_present'], linked)
+                self.assertEqual(bool(result.get('plc_routes')), linked)
+                self.assertEqual(bool(result['controllers']), linked)
+
+    def test_classic_controller_paths_scope_awl_and_bound_symbols(self):
+        graph = SignalGraph()
+        graph.register_project('project', 'Classic', 'STEP7_CLASSIC', 'v1')
+        owners = ('c4_' + '1' * 24, 'c4_' + '2' * 24)
+        for index, owner in enumerate(owners, 1):
+            folder = f'source/controllers/{owner}/programs/p4_{str(index) * 24}'
+            artifacts = {
+                'blocks/FC1.awl': 'FUNCTION FC 1 : VOID\nBEGIN\nNETWORK\n A "Start";\n = Q 0.1;\nEND_FUNCTION',
+                'SYMBOL_TABLE.asc': f'126,{"Start":<24}{f"I {index}.0":<12}{"BOOL":<10}\n',
+            }
+            for path, text in artifacts.items():
+                relative = f'{folder}/{path}'
+                graph.ingest_member(project_pack_id='project', version_id='v1', environment='STEP7_CLASSIC',
+                                    member=f'C:/RAW/{relative}', relative_member=relative, text=text, raw_sha256='sha')
+        graph.add_pdf_page(document_id='d', revision_id='r', display_name='Wiring',
+                           page_index=0, text='A 0.1', raw_sha256='pdf', system_id='system')
+        for candidate_graph in (graph.finalize(), SignalGraph.from_cache_dict(graph.to_cache_dict())):
+            unscoped = candidate_graph.trace('Q0.1')
+            self.assertEqual(unscoped['resolution'], 'AMBIGUOUS')
+            self.assertFalse(unscoped['confirmed'])
+            candidates = unscoped['candidates']
+            self.assertEqual(len(candidates), 3)
+            pdf_scope = next(c['scope_key'] for c in candidates if not any(o in c['scope_key'] for o in owners))
+            pdf, = candidate_graph.trace('Q0.1', scope_key=pdf_scope)['confirmed']
+            self.assertEqual(pdf['jump']['highlight'], 'A 0.1')
+            for index, owner in enumerate(owners, 1):
+                scope = next(c['scope_key'] for c in candidates if owner in c['scope_key'])
+                result = candidate_graph.trace('Start', scope_key=scope)
+                self.assertEqual(result['canonical_address'], f'I{index}.0')
+                self.assertEqual({hop['stage'] for hop in result['confirmed']}, {'SYMBOL', 'LOGIC'})
+                self.assertTrue(all(f'/{owner}/' in hop['jump']['member'] for hop in result['confirmed']))
+
     def test_inconsistent_symbol_and_classic_tables(self):
         graph = symbols(('P', 'Start', 'I0.0'), ('P', 'Start', 'I7.1'))
         self.assertEqual(graph.trace('I0.0')['anchor_addresses'], ['I0.0'])
@@ -379,6 +450,39 @@ class SignalTraceUiTests(unittest.TestCase):
             more = [w for w in cards() if isinstance(w, QPushButton) and 'Показать ещё' in w.text()]
             if more:
                 more[0].click()
+
+    def test_classic_candidate_requires_explicit_navigation(self):
+        from PySide6.QtWidgets import QPushButton
+        graph = SignalGraph()
+        owner = 'c4_' + '1' * 24
+        for pid, env in [('panel', 'TIA_PORTAL'), ('plc', 'STEP7_CLASSIC')]:
+            graph.register_project(pid, pid, env, 'v')
+
+        def add(pid, member, text, controller=''):
+            graph.ingest_member(project_pack_id=pid, version_id='v', environment=graph.projects[pid]['environment'],
+                                member=member, text=text, raw_sha256='sha', controller=controller)
+
+        add('plc', 'STEP7_PROGRAM_INSTANCES.csv', f'ControllerId,ControllerDisplay\n{owner},CPU 315-2\n')
+        add('plc', 'SYMBOL_TABLE.asc', f'126,{"Run":<24}{"I 0.0":<12}{"BOOL":<10}\n', owner)
+        add('panel', 'connection.xml', '<Document><Hmi.Communication.Connection><AttributeList>'
+            '<Name>CPU315</Name><InterfaceType>ETHERNET</InterfaceType></AttributeList>'
+            '<Hmi.Communication.NameValuePair><AttributeList><Name>RemStAddress</Name>'
+            '<Value>192.0.2.1</Value></AttributeList></Hmi.Communication.NameValuePair>'
+            '</Hmi.Communication.Connection></Document>', 'hmi')
+        add('panel', 'tag.xml', '<Document><Hmi.Tag.Tag><AttributeList><Name>PanelRun</Name>'
+            '<LogicalAddress>%I0.0</LogicalAddress></AttributeList><LinkList>'
+            '<Connection><Name>CPU315</Name></Connection></LinkList></Hmi.Tag.Tag></Document>', 'hmi')
+        view = SignalTraceView()
+        self.addCleanup(view.close)
+        view.set_graph(SignalGraph.from_cache_dict(graph.to_cache_dict()), initial_query='PanelRun')
+        result = view._last_trace
+        self.assertNotIn('SYMBOL', result['summary']['stages_present'])
+        self.assertEqual('MODEL_AND_ADDRESS', result['plc_routes'][0]['evidence'])
+        button, = [b for b in view.findChildren(QPushButton) if 'CPU315' in b.text()]
+        button.click()
+        self.assertIn('Run', view._last_trace['anchor_symbols'])
+        view.prev_signal.click()
+        self.assertEqual('PanelRun', view._last_trace['query'])
 
     def test_ambiguity_and_history(self):
         view = SignalTraceView()

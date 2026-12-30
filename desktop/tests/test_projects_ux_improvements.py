@@ -293,6 +293,8 @@ class StreamingAndProjectsTabUiTests(unittest.TestCase):
             w.close()
 
     def test_storage_bar_com_button_sync_and_layout_at_980px_both_themes(self):
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.ws, 'com_legacy')
         save_browser_config(self.ws, [self.src], self.dest)
         w = MainWindow(self.ws, auto_load=False)
         w.set_animations(False)

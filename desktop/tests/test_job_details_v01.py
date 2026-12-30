@@ -19,6 +19,25 @@ from factory_desktop.ui.job_details import JobDetailsDialog
 
 
 class JobDetailsV01Tests(unittest.TestCase):
+    def test_cax_device_requires_verified_log_and_is_reported_once(self):
+        from factory_desktop.services.job_details import _evidence
+        directory = 'state/jobs/tia_v17/' + self.job_id
+        audit = self.workspace / directory / 'RAW_AUDIT.json'
+        codes = {'CAX_EXPORT_FAILED': 1}
+        atomic_json(audit, {'jobs': [{'errors_by_code': codes, 'gaps_by_code': codes}]})
+        log = audit.parent / 'partial_cax/PARTIAL_native_cax.log'
+        log.parent.mkdir()
+        log.write_text('ERROR: device Panel is being skipped. The required attribute TypeIdentifier is invalid or missing.',
+                       encoding='utf-8')
+        files = [dict(path=p.relative_to(self.workspace).as_posix(), sha256=digest(p), bytes=p.stat().st_size)
+                 for p in (audit, log)]
+        receipt = dict(request={}, result=dict(files=files))
+        problems, _ = _evidence(self.workspace, receipt)
+        self.assertEqual([problem['object'] for problem in problems], ['Panel'])
+        log.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            _evidence(self.workspace, receipt)
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -43,7 +62,7 @@ class JobDetailsV01Tests(unittest.TestCase):
     def save(self):
         atomic_json(self.status_path, self.status)
 
-    def classic(self, codes):
+    def classic(self, codes, *, programs=None, native_reader=False):
         marker = self.output / 'STEP7_EXPORT_COMPLETE.json'
         atomic_json(marker, {'RunId': 'fixture-run', 'RunStartedUtc': '2026-11-20T10:00:00Z',
                              'ProjectPath': str(self.source)})
@@ -53,14 +72,25 @@ class JobDetailsV01Tests(unittest.TestCase):
             writer.writeheader()
             for index, code in enumerate(codes):
                 writer.writerow({'Program': 'CPU program', 'Block': f'DB{index + 1}', 'Status': code})
+        members = [marker, exceptions]
+        if programs is not None:
+            inventory = self.output / 'STEP7_PROGRAM_INSTANCES.csv'
+            with inventory.open('w', encoding='utf-8-sig', newline='') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(('ProgramName', 'ProgramIdentityKey', 'IdentityStatus', 'BlockInventoryStatus'))
+                writer.writerows(programs)
+            members.append(inventory)
+        source = {'path': str(self.source), 'format': 'STEP7_CLASSIC'}
+        if native_reader:
+            source['classic_engine'] = 'native_reader'
         receipt = {'schema': 'factory-job-receipt-v2', 'job_id': self.job_id, 'execution_kind': 'NATIVE',
                    'audit': {'verified': True, 'kind': 'NATIVE'},
-                   'request': {'request_id': self.job_id, 'source': {'path': str(self.source), 'format': 'STEP7_CLASSIC'},
+                   'request': {'request_id': self.job_id, 'source': source,
                                'delivery': {'destination': str(self.output.parent)}},
                    'result': {'direct_output': True, 'output_path': str(self.output), 'source_unchanged': True,
                               'cleanup_proven': True, 'run_id': 'fixture-run', 'run_started_utc': '2026-11-20T10:00:00Z',
                               'raw_files': [{'path': str(path), 'bytes': path.stat().st_size, 'sha256': digest(path)}
-                                            for path in (marker, exceptions)]}}
+                                            for path in members]}}
         atomic_json(self.receipt_path, receipt)
         self.status['details']['receipt'] = {'path': self.receipt_path.relative_to(self.workspace).as_posix(),
                                              'sha256': digest(self.receipt_path)}
@@ -121,6 +151,35 @@ class JobDetailsV01Tests(unittest.TestCase):
         self.assertIsNone(detail['output_directory'])
         self.assertEqual(detail['problems'][0]['reason'], 'Причина не определена')
 
+    def test_native_reader_shows_unresolved_cpu_even_when_block_export_succeeds(self):
+        self.status['state'] = 'SUCCEEDED'
+        self.classic([], native_reader=True, programs=[
+            ('Программа', 'native:00000001', 'PROVEN', 'READ'),
+            ('Программа', 'native:00000002', 'CONTROLLER_UNRESOLVED', 'READ'),
+        ])
+        detail = describe_job(self.workspace, self.job_id)
+        self.assertEqual(detail['environment'], 'STEP 7 Classic · NativeReader')
+        self.assertEqual(detail['state'], 'Завершено')
+        self.assertEqual(detail['output_directory'], str(self.output))
+        self.assertEqual([problem['object'] for problem in detail['problems']], ['Программа · native:00000002'])
+        self.assertIn('связать программу с ПЛК', self.dialog(detail).problem_labels[0].text())
+
+        inventory = self.output / 'STEP7_PROGRAM_INSTANCES.csv'
+        inventory.write_bytes(inventory.read_bytes().replace(b'CONTROLLER_UNRESOLVED', b'PROVEN'))
+        detail = describe_job(self.workspace, self.job_id)
+        self.assertIsNone(detail['output_directory'])
+        self.assertTrue(detail['technical_status']['problem_placeholder'])
+
+    def test_classic_partial_reports_program_inventory_gap_without_block_exceptions(self):
+        self.classic([], programs=[
+            ('ПЛК 1', 'plc1', 'PROVEN', 'READ'),
+            ('ПЛК 2', 'plc2', 'PROVEN', 'FAILED'),
+        ])
+        detail = describe_job(self.workspace, self.job_id)
+        self.assertEqual(detail['state'], 'Частично выгружено')
+        self.assertEqual([problem['object'] for problem in detail['problems']], ['ПЛК 2 · plc2'])
+        self.assertIn('списка блоков', detail['problems'][0]['reason'])
+
     def test_output_opens_only_after_explicit_click(self):
         self.classic([])
         with patch('factory_desktop.ui.job_details.QDesktopServices.openUrl') as open_url:
@@ -162,6 +221,56 @@ class JobDetailsV01Tests(unittest.TestCase):
         self.assertEqual(detail['output_directory'], str(audit.parent))
         audit.write_text('{}', encoding='utf-8')
         self.assertIsNone(describe_job(self.workspace, self.job_id)['output_directory'])
+
+    def test_reliability_quick_actions_verification_note_and_project_dialog(self):
+        from coordinator.settings import effective_settings_for_source, get_project_override
+        from factory_desktop.ui.job_details import ProjectReliabilityDialog
+
+        self.classic([])
+        self.status['state'] = 'PARTIAL'
+        self.status['cleanup_proven'] = True
+        self.status['details']['error'] = 'TOTAL_TIMEOUT'
+        self.status['details']['delivery_status'] = 'SAVED_SHA_DEFERRED'
+        self.status['details']['verification_summary'] = {
+            'source_protection': 'ENFORCED',
+            'completeness_check': 'deferred',
+            'sha_recheck_status': 'DEFERRED',
+            'source_freshness_checked': False,
+        }
+        self.save()
+
+        detail = describe_job(self.workspace, self.job_id)
+        action_ids = [item['id'] for item in detail['quick_actions']]
+        self.assertIn('verify_delivery_now', action_ids)
+        self.assertIn('increase_timeout_retry', action_ids)
+        self.assertIn('project_settings', action_ids)
+        self.assertIn('Повторная сверка SHA-256 отложена.', detail['verification_note'])
+        self.assertIn('Актуальность исходника не проверялась.', detail['verification_note'])
+
+        dialog = self.dialog(detail)
+        self.assertFalse(dialog.verification_note.isHidden())
+        self.assertGreaterEqual(len(dialog.quick_action_buttons), 3)
+
+        settings_dlg = ProjectReliabilityDialog(
+            None,
+            self.workspace,
+            source_path=str(self.source),
+            title='Fixture',
+            source_format='STEP7_CLASSIC',
+            can_retry=True,
+        )
+        self.addCleanup(settings_dlg.close)
+        settings_dlg.timeout_spin.setValue(12000)
+        settings_dlg.sha_combo.setCurrentIndex(settings_dlg.sha_combo.findData('deferred'))
+        settings_dlg._save(retry=False)
+
+        self.assertTrue(get_project_override(self.workspace, self.source))
+        eff = effective_settings_for_source(self.workspace, self.source)
+        self.assertEqual(eff.resource_limits['classic_timeout_seconds'], 12000)
+        self.assertEqual(eff.verification_policy['delivery_sha_recheck'], 'deferred')
+
+        settings_dlg._reset_override()
+        self.assertEqual(get_project_override(self.workspace, self.source), {})
 
 
 if __name__ == '__main__':

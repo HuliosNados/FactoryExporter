@@ -348,6 +348,47 @@ class ScopeSelector(QFrame):
             self._sync_chips()
 
 
+class _PageVeil(QWidget):
+    """Lightweight page fade overlay avoiding expensive QGraphicsOpacityEffect subtree grabs."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._alpha = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        from factory_desktop.ui.frame_motion import FrameAnimation
+        self.animation = FrameAnimation(self)
+        self.animation.setDuration(130)
+        self.animation.setStartValue(0.26)
+        self.animation.setEndValue(0.0)
+        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.animation.valueChanged.connect(self._step)
+        self.animation.finished.connect(self.hide)
+        self.hide()
+
+    def _step(self, value):
+        self._alpha = float(value)
+        self.update()
+
+    def play(self):
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.animation.start()
+
+    def stop(self):
+        self.animation.stop()
+        self.hide()
+
+    def paintEvent(self, event):
+        if self._alpha <= 0.005:
+            return
+        from PySide6.QtGui import QColor, QPainter
+        color = QColor(palette(getattr(self.window(), 'theme', 'dark'))['bg'])
+        color.setAlphaF(self._alpha)
+        painter = QPainter(self)
+        painter.fillRect(event.rect(), color)
+
+
 class ExportProgressBar(QProgressBar):
     def __init__(self):
         super().__init__()
@@ -449,11 +490,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.engineering_browser.package_count_changed.connect(lambda count:self.nav.set_badge(ShellSection.CATALOGUE,count))
         self.project_model.modelReset.connect(lambda:self.nav.set_badge(ShellSection.PROJECTS,len(self.project_model.rows)))
         outer.addWidget(content,1)
-        self.page_transition=QPropertyAnimation(self)
-        self.page_transition.setPropertyName(b'opacity')
-        self.page_transition.setDuration(180)
-        self.page_transition.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.page_transition.finished.connect(self.clear_page_transition)
+        self._page_veil = _PageVeil(self.pages)
+        self.page_transition = self._page_veil.animation
         self.nav.currentRowChanged.connect(self.change_page); self.nav.setCurrentRow(ShellSection.PROJECTS)
         self.worker_status_label = QLabel()
         self.worker_status_label.setObjectName('workerStatus')
@@ -471,6 +509,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._export_status=''
         self._export_running=False
         self._export_stage=''
+        self._export_object=''
+        self._export_volume=''
         self._classic_check_status=''
         self._classic_check_running=False
         self.classic_check_feedback_timer=QTimer(self)
@@ -584,6 +624,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                     key = self.low_memory_policy_combo.itemData(idx)
                     if key in LOW_MEMORY_POLICY_LABELS:
                         self.low_memory_policy_combo.setItemText(idx, tr(LOW_MEMORY_POLICY_LABELS[key]))
+        if hasattr(self, '_retranslate_reliability_controls'):
+            self._retranslate_reliability_controls()
         if hasattr(self, 'sidebar_theme_button') and hasattr(self, '_theme_actions'):
             selection = self._theme_actions.get(getattr(self, 'theme', 'dark'))
             if selection is not None:
@@ -1367,14 +1409,19 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         ram_row = QGridLayout()
         ram_row.setContentsMargins(0, 4, 0, 0)
         ram_row.setHorizontalSpacing(12)
-        ram_row.setColumnMinimumWidth(0, 210)
-        ram_row.setColumnStretch(2, 1)
+        ram_row.setColumnMinimumWidth(0, 185)
+        ram_row.setColumnStretch(1, 1)
         ram_row.addWidget(QLabel(tr('При нехватке ОЗУ (< 1 ГБ)')), 0, 0)
         self.low_memory_policy_combo = combo()
         for policy_key, policy_label in LOW_MEMORY_POLICY_LABELS.items():
             self.low_memory_policy_combo.addItem(tr(policy_label), policy_key)
         self.low_memory_policy_combo.setAccessibleName(tr('При нехватке ОЗУ (< 1 ГБ)'))
-        self.low_memory_policy_combo.setFixedWidth(300)
+        self.low_memory_policy_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.low_memory_policy_combo.setMinimumContentsLength(16)
+        self.low_memory_policy_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.low_memory_policy_combo.setMaximumWidth(300)
         from coordinator.settings import load_settings as _load_ws_settings
         try:
             initial_policy = _load_ws_settings(self.workspace).low_memory_policy
@@ -1395,6 +1442,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         ram_hint.setObjectName('muted')
         ram_hint.setWordWrap(True)
         export_controls.addWidget(ram_hint)
+        self._build_reliability_settings_controls(export_controls)
         form.addWidget(export_card)
 
         workspace_card, workspace_controls = self._settings_card('Рабочая папка')
@@ -1424,6 +1472,245 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         if idx >= 0:
             with QSignalBlocker(combo_box):
                 combo_box.setCurrentIndex(idx)
+
+    def _build_reliability_settings_controls(self, controls):
+        """Expose timeouts, temporary folder, verification policies, and per-project overrides."""
+        from PySide6.QtWidgets import QSpinBox
+        from coordinator.settings import (
+            DEFAULT_TIMEOUT_LIMITS,
+            clear_project_override,
+            load_settings,
+            set_resource_limits,
+            set_scratch_directory,
+            set_verification_policy,
+        )
+
+        divider = QFrame()
+        divider.setFrameShape(QFrame.Shape.HLine)
+        divider.setFrameShadow(QFrame.Shadow.Sunken)
+        controls.addWidget(divider)
+
+        subhead = QLabel(tr('Надёжность выгрузки и политики проверок'))
+        subhead.setObjectName('settingsCardTitle')
+        subhead.setWordWrap(True)
+        controls.addWidget(subhead)
+
+        self._reliability_policy_labels = {
+            'completeness_check': {
+                'strict': 'Сразу после выгрузки',
+                'deferred': 'Отложить (сохранить доступное)',
+            },
+            'delivery_sha_recheck': {
+                'immediate': 'Сразу после копирования',
+                'deferred': 'Отложить (проверить позже)',
+            },
+            'source_freshness_check': {
+                'strict': 'Проверять перед запуском',
+                'skip': 'Не проверять заранее',
+            },
+        }
+
+        policy_grid = QGridLayout()
+        policy_grid.setContentsMargins(0, 0, 0, 0)
+        policy_grid.setHorizontalSpacing(12)
+        policy_grid.setVerticalSpacing(8)
+        policy_grid.setColumnMinimumWidth(0, 185)
+        policy_grid.setColumnStretch(1, 1)
+
+        self.verification_policy_combos = {}
+        policy_rows = (
+            ('completeness_check', 'Проверка полноты'),
+            ('delivery_sha_recheck', 'Повторная сверка SHA-256'),
+            ('source_freshness_check', 'Актуальность исходника'),
+        )
+        for row_idx, (field_key, title_text) in enumerate(policy_rows):
+            policy_grid.addWidget(QLabel(tr(title_text)), row_idx, 0)
+            box = combo()
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(16)
+            box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            box.setMaximumWidth(300)
+            box.setAccessibleName(tr(title_text))
+            for opt_key, opt_label in self._reliability_policy_labels[field_key].items():
+                box.addItem(tr(opt_label), opt_key)
+            def _on_policy_change(_idx, key=field_key, widget=box):
+                target = widget.currentData()
+                if not target:
+                    return
+                try:
+                    set_verification_policy(self.workspace, {key: target})
+                except (OSError, ValueError) as exc:
+                    self.log(f'Не удалось сохранить политику проверки {key}: {exc}')
+            box.currentIndexChanged.connect(_on_policy_change)
+            policy_grid.addWidget(box, row_idx, 1)
+            self.verification_policy_combos[field_key] = box
+        controls.addLayout(policy_grid)
+
+        shield = QLabel(tr('Защита оригинального проекта (read-only) сохраняется во всех режимах.'))
+        shield.setObjectName('muted')
+        shield.setWordWrap(True)
+        controls.addWidget(shield)
+
+        scratch_label = QLabel(tr('Временная папка'))
+        controls.addWidget(scratch_label)
+        scratch_row = QHBoxLayout()
+        scratch_row.setContentsMargins(0, 0, 0, 0)
+        scratch_row.setSpacing(8)
+        self.scratch_directory_edit = QLineEdit()
+        self.scratch_directory_edit.setReadOnly(True)
+        self.scratch_directory_edit.setMinimumWidth(80)
+        self.scratch_directory_edit.setPlaceholderText(tr('По умолчанию (внутри рабочей области)'))
+        scratch_row.addWidget(self.scratch_directory_edit, 1)
+
+        def _choose_scratch():
+            chosen = QFileDialog.getExistingDirectory(
+                self, tr('Выберите временную папку'),
+                self.scratch_directory_edit.text() or str(self.workspace),
+            )
+            if not chosen:
+                return
+            try:
+                set_scratch_directory(self.workspace, chosen)
+                self._refresh_reliability_settings_ui()
+            except (OSError, ValueError) as exc:
+                self.log(f'Не удалось задать временную папку: {exc}')
+
+        def _clear_scratch():
+            try:
+                set_scratch_directory(self.workspace, None)
+                self._refresh_reliability_settings_ui()
+            except (OSError, ValueError) as exc:
+                self.log(f'Не удалось сбросить временную папку: {exc}')
+
+        scratch_browse = button('Выбрать…', _choose_scratch)
+        scratch_browse.setMinimumWidth(96)
+        scratch_row.addWidget(scratch_browse)
+        scratch_reset = button('Сбросить', _clear_scratch)
+        scratch_reset.setMinimumWidth(88)
+        scratch_row.addWidget(scratch_reset)
+        controls.addLayout(scratch_row)
+
+        timeout_grid = QGridLayout()
+        timeout_grid.setContentsMargins(0, 4, 0, 0)
+        timeout_grid.setHorizontalSpacing(12)
+        timeout_grid.setVerticalSpacing(6)
+        timeout_grid.setColumnMinimumWidth(0, 185)
+        timeout_grid.setColumnStretch(2, 1)
+        self.timeout_spins = {}
+        timeout_specs = (
+            ('tia_total_timeout_seconds', 'Таймаут TIA (сек.)'),
+            ('tia_open_timeout_seconds', 'Открытие TIA (сек.)'),
+            ('classic_timeout_seconds', 'Таймаут Classic (сек.)'),
+            ('starter_timeout_seconds', 'Таймаут STARTER (сек.)'),
+            ('winccflex_timeout_seconds', 'Таймаут WinCC flex (сек.)'),
+        )
+        for idx, (limit_key, label_text) in enumerate(timeout_specs):
+            timeout_grid.addWidget(QLabel(tr(label_text)), idx, 0)
+            spin = QSpinBox()
+            spin.setRange(30, 86400)
+            spin.setSingleStep(60)
+            spin.setValue(DEFAULT_TIMEOUT_LIMITS[limit_key])
+            spin.setFixedWidth(130)
+            timeout_grid.addWidget(spin, idx, 1)
+            self.timeout_spins[limit_key] = spin
+        controls.addLayout(timeout_grid)
+
+        timeout_actions = QHBoxLayout()
+        timeout_actions.setSpacing(8)
+        def _save_limits():
+            try:
+                current = dict(load_settings(self.workspace).resource_limits)
+                for key, spin in self.timeout_spins.items():
+                    val = int(spin.value())
+                    if val != DEFAULT_TIMEOUT_LIMITS[key]:
+                        current[key] = val
+                    else:
+                        current.pop(key, None)
+                set_resource_limits(self.workspace, current)
+                self._refresh_reliability_settings_ui()
+                self.statusBar().showMessage(tr('Лимиты времени выгрузки сохранены.'), 6000)
+            except (OSError, ValueError) as exc:
+                self.log(f'Не удалось сохранить лимиты выгрузки: {exc}')
+
+        def _reset_limits():
+            try:
+                current = dict(load_settings(self.workspace).resource_limits)
+                for key in self.timeout_spins:
+                    current.pop(key, None)
+                set_resource_limits(self.workspace, current)
+                self._refresh_reliability_settings_ui()
+                self.statusBar().showMessage(tr('Таймауты сброшены к значениям по умолчанию.'), 6000)
+            except (OSError, ValueError) as exc:
+                self.log(f'Не удалось сбросить лимиты выгрузки: {exc}')
+
+        self.save_limits_button = button('Сохранить лимиты', _save_limits)
+        self.reset_limits_button = button('По умолчанию', _reset_limits)
+        timeout_actions.addWidget(self.save_limits_button)
+        timeout_actions.addWidget(self.reset_limits_button)
+        timeout_actions.addStretch()
+        controls.addLayout(timeout_actions)
+
+        overrides_row = QHBoxLayout()
+        overrides_row.setSpacing(8)
+        self.project_overrides_summary = QLabel()
+        self.project_overrides_summary.setObjectName('muted')
+        self.project_overrides_summary.setWordWrap(True)
+        overrides_row.addWidget(self.project_overrides_summary, 1)
+
+        def _clear_all_overrides():
+            try:
+                saved = dict(load_settings(self.workspace).project_overrides)
+                for key, entry in saved.items():
+                    clear_project_override(self.workspace, entry.get('source_path') or key)
+                self._refresh_reliability_settings_ui()
+            except (OSError, ValueError) as exc:
+                self.log(f'Не удалось сбросить настройки проектов: {exc}')
+
+        self.clear_project_overrides_button = button('Сбросить сохранённые', _clear_all_overrides)
+        overrides_row.addWidget(self.clear_project_overrides_button)
+        controls.addLayout(overrides_row)
+
+        self._refresh_reliability_settings_ui()
+
+    def _retranslate_reliability_controls(self):
+        labels = getattr(self, '_reliability_policy_labels', {})
+        for field_key, box in getattr(self, 'verification_policy_combos', {}).items():
+            mapping = labels.get(field_key, {})
+            with QSignalBlocker(box):
+                for idx in range(box.count()):
+                    opt_key = box.itemData(idx)
+                    if opt_key in mapping:
+                        box.setItemText(idx, tr(mapping[opt_key]))
+        self._refresh_reliability_settings_ui()
+
+    def _refresh_reliability_settings_ui(self):
+        if not hasattr(self, 'verification_policy_combos'):
+            return
+        from coordinator.settings import DEFAULT_TIMEOUT_LIMITS, load_settings
+        try:
+            ws = load_settings(self.workspace)
+        except (OSError, ValueError):
+            return
+        for field_key, box in self.verification_policy_combos.items():
+            idx = box.findData(ws.verification_policy.get(field_key))
+            if idx >= 0:
+                with QSignalBlocker(box):
+                    box.setCurrentIndex(idx)
+        self.scratch_directory_edit.setText(str(ws.scratch_root) if ws.scratch_root else '')
+        for key, spin in self.timeout_spins.items():
+            with QSignalBlocker(spin):
+                spin.setValue(int(ws.resource_limits.get(key, DEFAULT_TIMEOUT_LIMITS[key])))
+        count = len(ws.project_overrides)
+        if count:
+            self.project_overrides_summary.setText(
+                tr('Сохранённых индивидуальных настроек проектов: {count}.').format(count=count)
+            )
+            self.clear_project_overrides_button.setVisible(True)
+        else:
+            self.project_overrides_summary.setText(
+                tr('Индивидуальные настройки проектов задаются из карточки задания («Настройки проекта…»).')
+            )
+            self.clear_project_overrides_button.setVisible(False)
 
     def _build_source_settings(self, form):
         """Reuse project source policies and the shared output-directory field."""
@@ -1653,17 +1940,13 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             self.load_raw_tree()
         from factory_desktop.ui.motion import motion_enabled
         if changed and self.isVisible() and motion_enabled():
-            effect = QGraphicsOpacityEffect(self.pages)
-            effect.setOpacity(0.65)
-            self.pages.setGraphicsEffect(effect)
-            self.page_transition.setTargetObject(effect)
-            self.page_transition.setStartValue(0.65)
-            self.page_transition.setEndValue(1.0)
-            self.page_transition.start()
+            self._page_veil.play()
 
     def clear_page_transition(self):
-        self.page_transition.stop()
-        self.page_transition.setTargetObject(None)
+        if hasattr(self, '_page_veil'):
+            self._page_veil.stop()
+        else:
+            self.page_transition.stop()
         self.pages.setGraphicsEffect(None)
     def _library_heading(self,*args):
         """Update the single shell row for the library route, including nested views."""
@@ -1713,7 +1996,19 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         return self.project_model.checked_projects()
 
     def tick_progress(self):
-        if self.auto_progress.isChecked():self.refresh_progress()
+        if self.auto_progress.isChecked():
+            was_loading = self.progress_loading
+            self.refresh_progress()
+            # When an async refresh was just started, let apply_operator_progress
+            # render once instead of re-rendering the stale snapshot every second.
+            if not was_loading and self.progress_loading:
+                if self._progress_snapshot and self._export_running and hasattr(self, 'current_elapsed'):
+                    current = self._progress_snapshot.get('current') or {}
+                    elapsed = current.get('elapsed_seconds')
+                    if elapsed is not None and not current.get('finished'):
+                        from coordinator.progress import clock
+                        self.current_elapsed.setText('Прошло: ' + clock(elapsed + int(time.monotonic() - self._progress_observed)))
+                return
         if self._progress_snapshot:self.render_progress(self._progress_snapshot)
         if self._progress_snapshot and self._progress_snapshot.get('managed'):self.render_operator_controls(self._progress_snapshot)
     def current_project_rows(self):
@@ -2477,13 +2772,14 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._export_stage=(current.get('worker_status') or current['phase_label']) if live and current else ''
         self._export_running=live
         self._render_bottom_status()
-        active_row = next((row for row in self.live_jobs if current and row['job_id'] == current['job_id']), {})
+        current_job_id = current.get('job_id') if isinstance(current, dict) else None
+        active_row = next((row for row in self.live_jobs if current_job_id and row.get('job_id') == current_job_id), {})
         self._check_live_low_memory(live and active_row.get('classic_engine') != 'native_reader')
         if not current:
             self.progress_title.setText('Текущий проект · ожидание');self.progress_bar.setRange(0,100);self.progress_bar.show_progress(0);self.progress_bar.setFormat('Ожидание завершения Siemens' if progress.get('cleanup_wait') else 'Ожидание задания');self.progress_details.setText('Прошло: —');return
         elapsed=current['elapsed_seconds']
         if elapsed is not None and not current['finished']:elapsed+=int(time.monotonic()-self._progress_observed)
-        label=next((row['name'] for row in self.live_jobs if row.get('job_id') == current['job_id']), current['name'])
+        label=next((row['name'] for row in self.live_jobs if current_job_id and row.get('job_id') == current_job_id), current['name'])
         if current.get('execution_kind')=='SIMULATED':label='ИМИТАЦИЯ · '+label
         block = current.get('worker_block')
         suffix = f' · {block}' if block else ''
@@ -3050,12 +3346,25 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             compact=' '.join(self._classic_check_status.splitlines())
         elif self._export_running:
             title=self._export_status.split(' | ',1)[0].split('\n',1)[0]
-            if len(title)>76:title=title[:73]+'…'
+            if len(title)>64:title=title[:61]+'…'
             from .jobs_v01 import human_object
             stage=self._export_stage
             if human_object(stage)!=stage:stage=''
-            if len(stage)>110:stage=stage[:107]+'…'
-            compact='● '+(stage or 'Идёт выгрузка')+(' · '+title if title else '')
+            if len(stage)>90:stage=stage[:87]+'…'
+            obj = getattr(self, '_export_object', '') or ''
+            if human_object(obj) != obj or obj in ('Объект проекта', 'Объект ещё не указан'):
+                obj = ''
+            if len(obj) > 48:
+                obj = obj[:45] + '…'
+            vol = getattr(self, '_export_volume', '') or ''
+            parts = [stage or 'Идёт выгрузка']
+            if title:
+                parts.append(title)
+            if obj and obj not in (stage or ''):
+                parts.append(obj)
+            if vol:
+                parts.append(vol)
+            compact = '● ' + ' · '.join(parts)
         else:
             compact=' '.join(status.splitlines())
         compact_display = tr(compact)

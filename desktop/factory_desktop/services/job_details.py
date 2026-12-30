@@ -14,7 +14,7 @@ from coordinator.client import get_status
 from coordinator.contracts import STARTER_PROJECT_PROFILE, uid
 from coordinator.delivery import validate_destination, verify_delivery
 from coordinator.files import no_links, relative_posix, within
-from .classic_history import _read_pinned
+from .classic_history import _csv_text, _read_pinned
 from .job_diagnostics import FAILURE_STATES, diagnose_job, explain_job
 
 LIMIT = 16 * 1024 * 1024
@@ -25,6 +25,36 @@ STATES = {'SUBMITTED': 'Принято', 'QUEUED': 'В очереди', 'PREPARI
           'PARTIAL': 'Частично выгружено', 'FAILED': 'Ошибка', 'BLOCKED': 'Требуется действие',
           'INTERRUPTED': 'Прервано', 'CANCELLED': 'Остановлено'}
 CAUSES = {
+    'CAX_EXPORT_FAILED': (
+        'TIA Portal сообщил об ошибке выгрузки аппаратной конфигурации CAx.',
+        'Проверьте журнал CAx и состав устройств в проекте TIA Portal.'),
+    'CAX_DEVICE_TYPE_INVALID': (
+        'CAx пропустил устройство. Атрибут TypeIdentifier отсутствует или некорректен.',
+        'Сверьте тип и версию устройства с каталогом оборудования TIA Portal. Подробности в PARTIAL_native_cax.log.'),
+    'HMI_TOPIC_NOT_EXPOSED:ALARMS': (
+        'Интерфейс TIA не предоставил список аварий HMI.',
+        'Сверьте список аварий с проектом панели.'),
+    'HMI_TOPIC_NOT_EXPOSED:RECIPES': (
+        'Интерфейс TIA не предоставил рецепты HMI.',
+        'Сверьте рецепты с проектом панели.'),
+    'NATIVE_BYTES_DO_NOT_PROVE_READABLE_PROTECTED_BODY': (
+        'Для защищённого блока не подтверждено чтение логики.',
+        'Учитывайте ограничение при проверке цепочек сигнала.'),
+    'NAVIGATOR_NOT_IN_LAB_ADAPTER': (
+        'Адаптер не поддерживает обход этой части проекта.',
+        'Сверьте состав объектов в TIA Portal.'),
+    'NO_NATIVE_EXPORT_API': (
+        'У объекта нет доступного метода экспорта через Openness.',
+        'Проверьте объект в TIA Portal.'),
+    'PROJECT_VERSION_NOT_EXPOSED': (
+        'TIA Portal не подтвердил версию проекта.',
+        'Сверьте версию с исходным проектом.'),
+    'CLASSIC_CONTROLLER_UNRESOLVED': (
+        'NativeReader не смог однозначно связать программу с ПЛК.',
+        'Сверьте привязку программы к станции в исходном проекте перед трассировкой сигнала.'),
+    'CLASSIC_BLOCK_INVENTORY_INCOMPLETE': (
+        'Чтение списка блоков программы не подтверждено.',
+        'Откройте программу в исходном проекте и сверьте список блоков с выгрузкой.'),
     'MANUAL_REQUIRED_SCL_SOURCE_UNAVAILABLE': ('Исходник SCL недоступен', 'Предоставьте исходник SCL и повторите довыгрузку.'),
     'MANUAL_REQUIRED_TRUNCATED_SOURCE': ('Исходник получен не полностью', 'Проверьте исходник в STEP 7 и повторите довыгрузку.'),
     'NOT_FOUND': ('Объект не найден в проекте', 'Обновите список проектов и проверьте объект в Siemens.'),
@@ -75,6 +105,28 @@ def _member_bytes(path, ref):
     if len(data) != ref['bytes']:
         raise ValueError('JOB_DETAIL_MEMBER_SIZE')
     return data
+
+
+def _member_csv(path, ref):
+    return csv.DictReader(io.StringIO(_csv_text(_member_bytes(path, ref)), newline=''))
+
+
+def _cax_device_problems(workspace, directory, members):
+    log_key = directory + '/partial_cax/PARTIAL_native_cax.log'
+    if log_key not in members:
+        return []
+    data = _member_bytes(within(workspace, log_key), members[log_key])
+    try:
+        log = _csv_text(data)
+    except UnicodeDecodeError:
+        log = data.decode('cp1251', errors='replace')
+    names = {}
+    for line in log.splitlines():
+        name, reason, _ = line.partition('ERROR: device ')[2].partition(
+            ' is being skipped. The required attribute TypeIdentifier is invalid or missing.')
+        if name and reason:
+            names[name] = _problem(name, 'CAX_DEVICE_TYPE_INVALID')
+    return list(names.values())
 
 
 def _receipt_evidence(workspace, status):
@@ -130,6 +182,31 @@ def _starter_evidence(workspace, request, result):
     return problems, str(status_path.parent)
 
 
+def _classic_program_problems(root, members, *, native_reader):
+    # Program-level gaps can exist without individual block exceptions.
+    path = root / 'STEP7_PROGRAM_INSTANCES.csv'
+    ref = next((row for row in members if Path(row['path']).name == path.name
+                and no_links(row['path']).resolve() == path), None)
+    if ref is None:
+        if native_reader:
+            raise ValueError('JOB_DETAIL_NATIVE_PROGRAM_REPORT_MISSING')
+        return []
+    programs = _member_csv(path, ref)
+    fields = set(programs.fieldnames or ())
+    identity_fields = {'IdentityStatus', 'ProgramName', 'ProgramIdentityKey'}
+    if native_reader and not identity_fields.issubset(fields):
+        raise ValueError('JOB_DETAIL_NATIVE_PROGRAM_FIELDS')
+
+    problems = []
+    for row in programs:
+        label = ' · '.join(filter(None, (row.get('ProgramName'), row.get('ProgramIdentityKey'))))
+        if native_reader and row['IdentityStatus'] == 'CONTROLLER_UNRESOLVED':
+            problems.append(_problem(label, 'CLASSIC_CONTROLLER_UNRESOLVED'))
+        if row.get('BlockInventoryStatus') not in (None, '', 'READ'):
+            problems.append(_problem(label, 'CLASSIC_BLOCK_INVENTORY_INCOMPLETE'))
+    return problems
+
+
 def _evidence(workspace, receipt):
     """Project object problems and output from receipt-verified export evidence."""
     result, request = receipt['result'], receipt['request']
@@ -160,14 +237,16 @@ def _evidence(workspace, receipt):
                 or ntpath.normcase(marker.get('ProjectPath', '')) != ntpath.normcase(request['source']['path'])):
             raise ValueError('JOB_DETAIL_OUTPUT_CONTEXT')
         output = str(root)
+        native_reader = request['source'].get('classic_engine') == 'native_reader'
+        problems = _classic_program_problems(root, members, native_reader=native_reader)
+        if native_reader:
+            return problems, output
         for member in members:
             path = no_links(member['path']).resolve()
             if path.name != 'STEP7_EXCEPTIONS.csv':
                 continue
             path = within(root, relative_posix(path, root))
-            data = _member_bytes(path, member)
-            text = data.decode('utf-16') if data.startswith((b'\xff\xfe', b'\xfe\xff')) else data.decode('utf-8-sig')
-            for row in csv.DictReader(io.StringIO(text)):
+            for row in _member_csv(path, member):
                 code = row.get('Status', '')
                 if 'PROTECTED' in code:
                     continue
@@ -182,10 +261,18 @@ def _evidence(workspace, receipt):
             audit = json.loads(_member_bytes(within(workspace, member['path']), member).decode('utf-8-sig'))
             directory = member['path'].rsplit('/', 1)[0]
             verified_report_directories.add(directory)
+            seen_cax = False
             for job in audit['jobs']:
                 for field, filename in (('errors_by_code', 'errors.jsonl'), ('gaps_by_code', 'gaps.jsonl')):
                     codes = {code for code, count in job.get(field, {}).items()
-                             if isinstance(code, str) and _number(count) and 'PROTECTED' not in code}
+                             if isinstance(code, str) and _number(count)
+                             and ('PROTECTED' not in code or code in CAUSES)}
+                    if 'CAX_EXPORT_FAILED' in codes:
+                        if not seen_cax:
+                            problems.extend(_cax_device_problems(workspace, directory, members)
+                                            or [_problem('CAx', 'CAX_EXPORT_FAILED')])
+                            seen_cax = True
+                        codes.remove('CAX_EXPORT_FAILED')
                     represented = set()
                     event_key = directory + '/' + filename
                     if event_key in members:
@@ -239,6 +326,10 @@ def describe_job(workspace, job_id, *, counts=None):
                 if manifest['job_id'] != job_id or manifest['receipt_sha256'] != details['receipt']['sha256']:
                     raise ValueError('JOB_DETAIL_DELIVERY_CONTEXT')
                 output = str(no_links(delivery['path']).resolve())
+            elif (details.get('delivery_status') == 'SAVED_SHA_DEFERRED'
+                    and details.get('delivery_for_receipt_sha256') == details['receipt']['sha256']
+                    and delivery.get('path') and Path(delivery['path']).is_dir()):
+                output = str(no_links(delivery['path']).resolve())
         except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as error:
             technical['evidence_error'] = type(error).__name__ + ': ' + str(error)[:512]
             technical['problem_placeholder'] = True
@@ -278,7 +369,10 @@ def describe_job(workspace, job_id, *, counts=None):
         'STARTER': 'Siemens STARTER',
         'WINCC_FLEXIBLE': 'WinCC flexible 2008',
     }.get(source.get('format'), 'Среда не указана')
-    if environment == 'Среда не указана':
+    if (source.get('format') == 'STEP7_CLASSIC' and source.get('classic_engine') == 'native_reader'
+            or details.get('classic_native_job_path')):
+        environment = 'STEP 7 Classic · NativeReader'
+    elif environment == 'Среда не указана':
         if details.get('classic_legacy_job_path') or details.get('classic_job_path'):
             environment = 'Simatic Manager'
         elif details.get('winccflex_sql_instance'):
@@ -311,8 +405,151 @@ def describe_job(workspace, job_id, *, counts=None):
                 duration = int((last - first).total_seconds())
         except (ValueError, TypeError, AttributeError):
             pass
+    verification_note = _verification_note(status, details, problems, technical)
+    source_path_str = str(source.get('path') or '')
+    has_project_override = False
+    if source_path_str:
+        try:
+            from coordinator.settings import get_project_override
+            has_project_override = bool(get_project_override(workspace, source_path_str))
+        except (OSError, ValueError):
+            pass
+    quick_actions = _quick_actions(status, source, diagnostic, details, has_project_override=has_project_override)
     return dict(job_id=job_id, title=title, environment=environment,
                 state=STATES.get(status.get('state'), 'Состояние неизвестно'), result=explanation,
                 started=started, finished=finished, duration=duration, counts=public_counts,
                 problems=problems, recommendation=recommendation, output_directory=output,
-                technical_status=technical, diagnostic=diagnostic)
+                technical_status=technical, diagnostic=diagnostic,
+                verification_note=verification_note, quick_actions=quick_actions,
+                source_path=source_path_str, source_format=source.get('format') or '',
+                classic_engine=source.get('classic_engine') or '',
+                tia_mode=source.get('tia_mode') or '',
+                has_project_override=has_project_override)
+
+
+def _verification_note(status, details, problems, technical):
+    """Build a concise factual summary when verification policies were customized or deferred."""
+    summary = details.get('verification_summary') or {}
+    delivery_status = details.get('delivery_status')
+    if not summary and delivery_status != 'SAVED_SHA_DEFERRED':
+        return ''
+    parts = []
+    if status.get('state') in ('SUCCEEDED', 'PARTIAL'):
+        parts.append('Выгрузка сохранена.')
+        if problems and not technical.get('problem_placeholder'):
+            parts.append(f'Зафиксировано проблем объектов: {len(problems)}.')
+    if summary.get('completeness_check') == 'deferred':
+        parts.append('Проверка полноты отложена.')
+    if summary.get('sha_recheck_status') == 'DEFERRED' or delivery_status == 'SAVED_SHA_DEFERRED':
+        parts.append('Повторная сверка SHA-256 отложена.')
+    if summary.get('source_freshness_checked') is False:
+        parts.append('Актуальность исходника не проверялась.')
+    if len(parts) <= 1 and summary.get('completeness_check') != 'deferred' and delivery_status != 'SAVED_SHA_DEFERRED':
+        return ''
+    return ' '.join(parts)
+
+
+def _quick_actions(status, source, diagnostic, details, *, has_project_override=False):
+    """Return safe, contextual remediation actions surfaced right inside the job card."""
+    state = status.get('state') or ''
+    fmt = source.get('format') or ''
+    source_path_str = str(source.get('path') or '')
+    err_text = ' '.join(filter(None, (
+        str(details.get('error') or ''),
+        str(details.get('limit_reason') or ''),
+        str((diagnostic or {}).get('error_code') or ''),
+        ' '.join((details.get('admission') or {}).get('reasons') or ()),
+    )))
+    category = str((diagnostic or {}).get('category') or '')
+    terminal = state in ('SUCCEEDED', 'PARTIAL', 'FAILED', 'BLOCKED', 'INTERRUPTED', 'CANCELLED')
+    can_retry = terminal and (status.get('execution_kind') != 'NATIVE' or bool(status.get('cleanup_proven'))
+                              or (state == 'BLOCKED' and not details.get('native_launch_attempted')))
+    actions = []
+
+    if status.get('sealed') and details.get('delivery_status') in ('SAVED_SHA_DEFERRED', 'FAILED'):
+        actions.append(dict(
+            id='verify_delivery_now',
+            label='Проверить SHA-256 сейчас',
+            tooltip='Повторно сверить контрольные суммы доставленных файлов без повторного запуска Siemens.',
+            params={},
+        ))
+
+    if can_retry:
+        if any(tok in err_text for tok in ('TOTAL_TIMEOUT', 'TIMEOUT_STEP7_RECOVERY', 'STARTER_TOTAL_TIMEOUT',
+                                           'WINCCFLEX_TIMEOUT', 'OPERATION_TIMEOUT:PORTAL_START', 'CLASSIC_TIMEOUT')):
+            actions.append(dict(
+                id='increase_timeout_retry',
+                label='Увеличить таймаут ×2 и повторить',
+                tooltip='Увеличить лимит времени для этого проекта, сохранить настройку и добавить новую попытку в очередь.',
+                params={'timeout_multiplier': 2.0, 'save_for_project': True},
+            ))
+        if (category in ('disk_space', 'winccflex_attach')
+                or any(tok in err_text for tok in ('DISK_RESERVE', 'WINCCFLEX_SQL_5120'))):
+            actions.append(dict(
+                id='choose_scratch_retry',
+                label='Выбрать временную папку…',
+                tooltip='Указать другую временную папку для рабочих копий этого проекта и повторить выгрузку.',
+                params={'save_for_project': True},
+            ))
+        if fmt == 'STEP7_CLASSIC' and source.get('classic_engine') == 'native_reader' and category in (
+                'classic_reader_inventory', 'classic_reader_blocks'):
+            actions.append(dict(
+                id='switch_classic_com_retry',
+                label='Повторить через SIMATIC Manager (COM)',
+                tooltip='Переключить этот проект на движок SIMATIC Manager (COM) и добавить новую попытку.',
+                params={'classic_engine': 'com_legacy', 'save_for_project': True},
+            ))
+        if (fmt == 'STEP7_CLASSIC' and source.get('classic_engine') != 'native_reader'
+                and (state == 'PARTIAL' or 'TIMEOUT_STEP7_RECOVERY' in err_text)):
+            actions.append(dict(
+                id='retry_stage_recovery',
+                label='Повторить этап довыгрузки',
+                tooltip='Повторить только довыгрузку оставшихся блоков STEP 7 Classic без сброса сохранённых AWL.',
+                params={'retry_stage': 'recovery'},
+            ))
+        if fmt == 'TIA_PORTAL' and source.get('tia_mode') != 'compact' and (
+                'JOB_MEMORY_EARLY_STOP_THRESHOLD' in err_text or 'SYSTEM_MEMORY_STOP_THRESHOLD' in err_text
+                or state == 'PARTIAL'):
+            actions.append(dict(
+                id='switch_tia_compact_retry',
+                label='Повторить в профиле TIA Compact',
+                tooltip='Переключить проект TIA Portal на быстрый профиль Compact и добавить новую попытку.',
+                params={'tia_mode': 'compact', 'save_for_project': True},
+            ))
+        if any(tok in err_text for tok in ('INSUFFICIENT_SYSTEM_MEMORY_HEADROOM',
+                                           'CLASSIC_MEMORY_HEADROOM_REQUIRED',
+                                           'STARTER_MEMORY_HEADROOM_REQUIRED')):
+            actions.append(dict(
+                id='allow_low_ram_retry',
+                label='Продолжить при текущем ОЗУ и повторить',
+                tooltip='Разрешить запуск при текущем уровне свободной ОЗУ и добавить новую попытку в очередь.',
+                params={'allow_low_memory': True},
+            ))
+        if any(tok in err_text for tok in ('CLASSIC_SOURCE_CHANGED', 'TIA_V17_SOURCE_CHANGED_REFRESH',
+                                           'TIA_V17_CONTAINER_CHANGED_REFRESH', 'STARTER_SOURCE_CHANGED',
+                                           'STARTER_CONTAINER_CHANGED', 'WINCCFLEX_SOURCE_CHANGED')):
+            actions.append(dict(
+                id='refresh_source_retry',
+                label='Обновить хеш исходника и повторить',
+                tooltip='Пересчитать SHA-256 актуального исходника без его изменения и добавить новую попытку.',
+                params={'refresh_source_hash': True},
+            ))
+
+    if category in ('classic_env', 'tia_env', 'starter_environment', 'winccflex_environment'):
+        env_key = {'classic_env': 'classic', 'tia_env': 'tia', 'starter_environment': 'starter',
+                   'winccflex_environment': 'winccflex'}[category]
+        actions.append(dict(
+            id='check_environment',
+            label='Проверить среду',
+            tooltip='Запустить проверку установленной среды Siemens прямо из карточки задания.',
+            params={'env': env_key},
+        ))
+
+    if source_path_str:
+        actions.append(dict(
+            id='project_settings',
+            label='Настройки проекта ✓' if has_project_override else 'Настройки проекта…',
+            tooltip='Настроить таймаут, временную папку и политики проверок для этого проекта.',
+            params={'can_retry': can_retry},
+        ))
+    return actions

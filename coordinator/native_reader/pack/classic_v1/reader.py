@@ -555,6 +555,7 @@ class ClassicV1Reader:
         project: str | Path,
         *,
         options: ReadOptions | None = None,
+        on_folder=None,
     ) -> dict[str, Any]:
         """Read one STEP 7 Classic `.s7p` project end-to-end across Subsystems 01–12."""
         opts = options or ReadOptions.for_mode("standard")
@@ -595,7 +596,10 @@ class ClassicV1Reader:
         agg: Counter = Counter()
         agg_kinds: Counter = Counter()
 
-        for fb in selected_folders:
+        total_selected = len(selected_folders)
+        for folder_index, fb in enumerate(selected_folders, 1):
+            if on_folder is not None:
+                on_folder(folder_index, total_selected, fb)
             try:
                 f_payload = read_folder(
                     fb.path,

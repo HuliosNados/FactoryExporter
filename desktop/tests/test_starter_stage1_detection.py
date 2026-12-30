@@ -776,6 +776,8 @@ class ProjectsUiStarterStage1Tests(unittest.TestCase):
             descriptor = project / (name + '.s7p')
             descriptor.write_bytes(b'fixture')
             com_rows.append({'Index': index, 'Name': name, 'LogPath': str(descriptor)})
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(w.workspace, 'com_legacy')
         w.browser_config.update(sources=[str(source)], destination=str(output))
         w._classic_raw_rows = com_rows
         catalog = build_catalog(w.workspace, com_rows, output, sources=[source])
@@ -895,6 +897,8 @@ class ProjectsUiStarterStage1Tests(unittest.TestCase):
         w = self.window
         w.local_catalog = True
         projects = self._sample_projects()
+        plc_only = next(project for project in projects if project['id'] == 'plc_only')
+        plc_only['metadata']['classic_route'] = 'LEGACY_ORIGINAL'
         integrated = next(project for project in projects if project['id'] == 'integrated')
         integrated['metadata'].update(classic_route='LEGACY_ORIGINAL', starter_ready=False,
                                       starter_issues='Нажмите «Проверить среду STARTER»')

@@ -40,9 +40,9 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Industrial Automation & PLC Engineering",
       "operatingSystem": "Windows 10, Windows 11 (x64)",
-      "softwareVersion": "0.6.3",
+      "softwareVersion": "0.6.4",
       "datePublished": "2026-12-26",
-      "dateModified": "2026-12-28",
+      "dateModified": "2026-12-30",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "inLanguage": [
@@ -179,9 +179,9 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"/></svg>Windows</span>
-              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">v0.6.3 · GitHub</a></span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.4" target="_blank" rel="noopener">v0.6.4 · GitHub</a></span>
               <span>RU · EN · DE · 中文 · ES</span>
-              <time datetime="2026-12-28">28 декабря 2026</time>
+              <time datetime="2026-12-30">30 декабря 2026</time>
             </div>
           </div>
           <figure class="hero-art">
@@ -812,15 +812,37 @@ p1082,0,1500,rpm</pre>
               <p class="answer">В профиле «TIA: Инженерная» (Compact) пропускаются дублирующиеся дочерние теги при выгруженной таблице тегов, графика и циклы — на реальном HMI-проекте TIA V15.1 время воркера сократилось с 15 мин до 2 мин 43 с, файлов стало на 93 % меньше при 100 % совпадении инженерных XML и тегов. Добавлены ветки «Скрипты (VBScript)» с подсветкой синтаксиса и «Списки текстов», сравнение версий <code>Full ↔ Compact</code> без ложных удалений, слияние Project Pack одной среды и настройка поведения при свободной ОЗУ &lt; 1 ГБ. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Скачать v0.6.1 на GitHub</a>.</p>
             </details>
           </li>
-          <li class="milestone today" data-stage="done" id="current">
+          <li class="milestone" data-stage="done">
             <details>
               <summary>
-                <span class="date">28 декабря 2026 <b>Текущее состояние</b></span>
+                <span class="date">28 декабря 2026</span>
                 <span>v0.6.2 — Сквозная навигация по сигналу (RAW + PDF + MCP)</span>
                 <span class="summary">Трассировка сигнала от PDF-схемы через аппаратуру и логику ПЛК до HMI и привода, выбор версий RAW для карты, диагностика покрытия, подсветка в PDF и инструмент MCP trace_signal.</span>
                 <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
               </summary>
               <p class="answer">В System Pack появилась вкладка «Сквозная навигация» (также доступна из Project Pack и просмотра RAW). Введите адрес (<code>I0.0</code> / <code>E0.0</code>, <code>DB120.DBX1.0</code>), символ, тег HMI или параметр привода (<code>p840</code>), чтобы увидеть разделы PDF / HW / PLC / HMI / Привод, диагностику покрытия, переходы в код и PDF с подсветкой совпадений. Кнопка «Версии RAW» выбирает срезы для карты без изменения основных версий библиотеки, а MCP-клиенты получили инструмент <code>trace_signal</code>. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">Релиз v0.6.2 на GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">28 декабря 2026</span>
+                <span>v0.6.3 — NativeReader Classic v1 (STEP 7 Classic без SIMATIC Manager)</span>
+                <span class="summary">Офлайн-выгрузка проектов STEP 7 Classic из файлов .s7p без установки SIMATIC Manager, с сохранением LAD/FBD, зависимостей, значений DB и переключением на COM-движок в настройках.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer">Встроенный движок NativeReader выбран по умолчанию и читает контейнеры <code>.s7p</code> напрямую в режиме «только чтение» без проверок COM, ожидания сессий Siemens и жёстких ограничений ОЗУ. Выгрузки регистрируются в тех же Project Pack с проверкой контрольных сумм. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">Релиз v0.6.3 на GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date">30 декабря 2026 <b>Текущее состояние</b></span>
+                <span>v0.6.4 — Надёжность выгрузки, живой прогресс и плавный интерфейс</span>
+                <span class="summary">Быстрые действия при сбоях и проектные настройки таймаутов/проверок, отображение текущего объекта и объёма выгрузки, плавная анимация без просадок на ноутбуках, трассировка HMI → ПЛК и диагностика Classic.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"/></svg>
+              </summary>
+              <p class="answer">В карточке задания появились контекстные кнопки восстановления (увеличить таймаут ×2, выбрать временную папку, сменить движок Classic или профиль TIA, допроверить SHA-256) и диалог «Настройки проекта…», а в «Настройках и среде» — таймауты, <code>scratch_directory</code> и политики проверок при неотключаемой защите оригиналов Siemens. Строка состояния и очередь показывают выгружаемый объект и долю <code>X / Y (%)</code>, анимации темы, вкладок и очереди оптимизированы под ноутбуки, а в карте сигналов добавлен переход от тегов панелей TIA к контроллерам. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.4" target="_blank" rel="noopener">Релиз v0.6.4 на GitHub</a>.</p>
             </details>
           </li>
         </ol>
@@ -829,7 +851,7 @@ p1082,0,1500,rpm</pre>
             <h3 id="plans-title">Направления развития</h3>
             <span class="proposed">На обсуждении</span>
           </div>
-          <p class="plans-note">Три предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
+          <p class="plans-note">Два предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
           <div class="directions">
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
@@ -842,12 +864,6 @@ p1082,0,1500,rpm</pre>
               <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
               <b>Резервные копии ПЛК</b>
               <span>Получать копии с контроллеров, вести историю версий и задавать правила хранения.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-reliability" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#settings"/></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
-              <b>Надёжность выгрузки</b>
-              <span>Настраивать проверки и устранять типовые причины сбоев прямо в окне задания.</span>
             </button>
           </div>
         </section>
@@ -888,7 +904,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"/></svg>Factory Exporter</a>
-      <p>Windows · v0.6.3 · RU / EN / DE / 中文 / ES · 28 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <p>Windows · v0.6.4 · RU / EN / DE / 中文 / ES · 30 декабря 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span>Наверх</span> <svg class="icon" aria-hidden="true"><use href="#down"/></svg></a>
     </div>
   </footer>
@@ -949,11 +965,11 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Как оценим выигрыш</b>Сравним оба профиля на одних и тех же проектах. Проверим, сколько времени и места удалось сэкономить и какие возможности остались доступны.</p>
   </template>
   <template id="plan-reliability">
-    <p class="eyebrow">На обсуждении · Очередь выгрузки</p>
+    <p class="eyebrow">Реализовано в v0.6.4 · Очередь выгрузки</p>
     <h2>Надёжность выгрузки</h2>
-    <p>Для частых сбоев показать причину и доступное действие в окне задания. Например, увеличить время ожидания, выбрать другую временную папку или повторить проблемный этап. Удачные настройки можно сохранить для проекта.</p>
-    <p>Предлагаем дать инженеру выбор, когда проверять полноту, повторно сверять контрольные суммы и оценивать актуальность исходника. Защита оригинала сохранится во всех режимах.</p>
-    <p class="example"><b>Пример результата</b>Выгрузка сохранена. Два объекта недоступны. Повторная сверка SHA-256 отложена. Актуальность исходника не проверялась.</p>
+    <p>В карточке задания доступны быстрые действия под причину сбоя (таймаут ×2, временная папка, смена движка Classic или профиля TIA, ручная допроверка SHA-256) и индивидуальные «Настройки проекта…».</p>
+    <p>В «Настройках и среде» задаются таймауты, <code>scratch_directory</code> и политики проверок полноты, повторной сверки SHA-256 и актуальности исходника. Защита оригинала сохраняется во всех режимах.</p>
+    <p class="example"><b>Пример результата</b>Выгрузка сохранена. Проверка полноты отложена. Повторная сверка SHA-256 отложена. Актуальность исходника не проверялась.</p>
   </template>
   <template id="plan-signal">
     <p class="eyebrow">Реализовано в v0.6.2 · Библиотека</p>
@@ -963,12 +979,12 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример пути сигнала</b>Схема PDF → вход ПЛК → символ → блок программы → тег HMI. При наличии подтверждённой связи можно перейти к объекту привода.</p>
   </template>
   <template id="latest">
-    <p class="eyebrow">28 декабря 2026 · v0.6.3</p>
+    <p class="eyebrow">30 декабря 2026 · v0.6.4</p>
     <h2>Что нового</h2>
-    <p><b>NativeReader Classic v1.</b> Factory Exporter выгружает проекты STEP 7 Classic из файлов <code>.s7p</code> без установки SIMATIC Manager. Добавьте папку с проектом и запустите очередь.</p>
-    <p>Выгрузки NativeReader открываются в библиотеке как версии RAW. Объединение Project Pack сохраняет обе версии и их файлы.</p>
+    <p><b>Надёжность выгрузки, живой статус и плавный интерфейс.</b> В карточке задания появились быстрые действия при сбоях и индивидуальные «Настройки проекта…», а в «Настройках и среде» — таймауты, временная папка и политики проверок при неотключаемой защите оригиналов Siemens.</p>
+    <p>В очереди и строке состояния видны текущий выгружаемый объект и объём <code>X / Y (%)</code>, анимации переходов оптимизированы под ноутбуки, а в карте сигналов добавлен переход от тегов панелей TIA к контроллерам.</p>
     <div class="row dialog-actions">
-      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">Открыть v0.6.3 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="action primary" href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.4" target="_blank" rel="noopener">Открыть v0.6.4 на GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
     </div>
   </template>
   <script src="presentation.js"></script>

@@ -803,6 +803,13 @@ class SignalTraceView(QWidget):
             )
         )
 
+        for route in result.get('plc_routes', ()):
+            action = 'Открыть ПЛК' if route['evidence'] == 'ENDPOINT' else 'Возможный ПЛК · проверьте привязку'
+            button = MotionButton(' · '.join((tr(action), route['connection'], route['label'], route['query'])))
+            button.clicked.connect(lambda checked=False, item=route: self.trace_query(
+                item['query'], scope_key=item['scope_key']))
+            self.rows.addWidget(button)
+
         if confirmed:
             groups = {
                 'Кто формирует сигнал': [], 'Где используется': [],

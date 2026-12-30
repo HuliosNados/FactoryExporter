@@ -5,10 +5,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
-                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from coordinator.contracts import TERMINAL
+from factory_desktop.i18n import tr
 from .details import JobDiagnosticPanel
 from .jobs_progress import CompactLabel, queue_outcome
 
@@ -50,6 +52,7 @@ class JobDetailsPanel(QWidget):
     """Present a prepared job description without reading it on the GUI thread."""
 
     technical_requested = Signal(str)
+    quick_action_requested = Signal(str, dict)
 
     def __init__(self, parent=None, detail=None, *, compact=False):
         super().__init__(parent)
@@ -69,8 +72,17 @@ class JobDetailsPanel(QWidget):
 
         self._counts = self._label('')
         self.protected_note = self._label('')
+        self.verification_note = self._label('')
+        self.verification_note.setObjectName('jobsInspectorMeta')
+        self.verification_note.hide()
         self._recommendation = self._label('')
         self._problem_heading = self._label('')
+        self.quick_actions_widget = QWidget()
+        self.quick_actions_layout = QHBoxLayout(self.quick_actions_widget)
+        self.quick_actions_layout.setContentsMargins(0, 2, 0, 2)
+        self.quick_actions_layout.setSpacing(6)
+        self.quick_action_buttons = []
+        self.quick_actions_widget.hide()
         self.problems_scroll = QScrollArea()
         self.problems_scroll.setWidgetResizable(True)
         self.problems_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -118,8 +130,10 @@ class JobDetailsPanel(QWidget):
         body = QWidget()
         review_body = QVBoxLayout(body)
         review_body.setContentsMargins(0, 0, 4, 0)
-        review_body.setSpacing(8)
+        review_body.setSpacing(5)
         review_body.addWidget(self.diagnostic_panel)
+        review_body.addWidget(self.quick_actions_widget)
+        review_body.addWidget(self.verification_note)
         columns = QHBoxLayout()
         columns.setSpacing(8)
         problems = QVBoxLayout()
@@ -158,17 +172,20 @@ class JobDetailsPanel(QWidget):
         self._result = self._label('')
         self._elapsed = self._label('')
         self._times = self._label('')
-        for label in (self._title, self._state, self._result, self._elapsed, self._counts, self._times, self.protected_note):
+        for label in (self._title, self._state, self._result, self._elapsed, self._counts, self._times,
+                      self.protected_note):
             layout.addWidget(label)
         problem_content = QWidget()
         body = QVBoxLayout(problem_content)
         body.setContentsMargins(0, 0, 5, 0)
         body.addWidget(self.diagnostic_panel)
+        body.addWidget(self.verification_note)
         body.addWidget(self._problem_heading)
         body.addLayout(self._problem_layout)
         body.addStretch()
         self.problems_scroll.setWidget(problem_content)
         layout.addWidget(self.problems_scroll, 1)
+        layout.addWidget(self.quick_actions_widget)
         layout.addWidget(self.show_all_button)
         layout.addWidget(self._recommendation)
         layout.addLayout(self._actions)
@@ -208,6 +225,10 @@ class JobDetailsPanel(QWidget):
         if has_protected:
             self.protected_note.setText('Защищённые Know-how блоки исключены из счётчиков.')
             self.protected_note.setToolTip(f'Из инвентаризации исключено защищённых блоков: {protected}.')
+        v_note = detail.get('verification_note') or ''
+        self.verification_note.setText(tr(v_note) if v_note else '')
+        self.verification_note.setVisible(bool(v_note))
+        self._set_quick_actions(detail.get('quick_actions') or [])
         self._recommendation.setText(detail['recommendation'] if self._compact
                                      else 'Рекомендация\n' + detail['recommendation'])
         self.diagnostic_panel.set_detail(detail)
@@ -308,6 +329,31 @@ class JobDetailsPanel(QWidget):
         if self.detail:
             self.technical_requested.emit(self.detail['job_id'])
 
+    def _set_quick_actions(self, actions):
+        while self.quick_actions_layout.count():
+            item = self.quick_actions_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        self.quick_action_buttons.clear()
+        for action in actions:
+            btn = QPushButton(tr(action['label']))
+            btn.setObjectName('jobQuickAction_' + str(action['id']))
+            if action.get('tooltip'):
+                btn.setToolTip(tr(action['tooltip']))
+            btn.clicked.connect(lambda checked=False, payload=dict(action): self._emit_quick_action(payload))
+            self.quick_actions_layout.addWidget(btn)
+            self.quick_action_buttons.append(btn)
+        if actions:
+            self.quick_actions_layout.addStretch()
+        self.quick_actions_widget.setVisible(bool(actions))
+
+    def _emit_quick_action(self, action):
+        if self.detail:
+            self.quick_action_requested.emit(self.detail['job_id'], action)
+
     def _open_output(self):
         # Launch occurs only on the user's explicit button click.
         path = (self.detail or {}).get('output_directory')
@@ -319,6 +365,7 @@ class JobDetailsDialog(QDialog):
     """Keep the original nonmodal result window and its public controls."""
 
     technical_requested = Signal(str)
+    quick_action_requested = Signal(str, dict)
 
     def __init__(self, parent, detail):
         super().__init__(parent)
@@ -333,7 +380,10 @@ class JobDetailsDialog(QDialog):
         self.panel = JobDetailsPanel(self, detail)
         layout.addWidget(self.panel)
         self.panel.technical_requested.connect(self.technical_requested.emit)
+        self.panel.quick_action_requested.connect(self.quick_action_requested.emit)
         self.protected_note = self.panel.protected_note
+        self.verification_note = self.panel.verification_note
+        self.quick_action_buttons = self.panel.quick_action_buttons
         self.problems_scroll = self.panel.problems_scroll
         self.problem_labels = self.panel.problem_labels
         self.show_all_button = self.panel.show_all_button
@@ -342,3 +392,163 @@ class JobDetailsDialog(QDialog):
         close = QPushButton('Закрыть')
         close.clicked.connect(self.close)
         self.panel._actions.addWidget(close)
+
+
+_POLICY_COMPLETENESS_ITEMS = (
+    ('strict', 'Сразу после выгрузки'),
+    ('deferred', 'Отложить (сохранить доступное)'),
+)
+_POLICY_SHA_ITEMS = (
+    ('immediate', 'Сразу после копирования'),
+    ('deferred', 'Отложить (проверить позже)'),
+)
+_POLICY_FRESHNESS_ITEMS = (
+    ('strict', 'Проверять перед запуском'),
+    ('skip', 'Не проверять заранее'),
+)
+
+
+class ProjectReliabilityDialog(QDialog):
+    """Per-project reliability settings: timeout, scratch folder, and verification policies."""
+
+    def __init__(self, parent, workspace, *, source_path, title='', source_format='', can_retry=False):
+        super().__init__(parent)
+        self.workspace = Path(workspace)
+        self.source_path = str(source_path)
+        self.source_format = str(source_format or '')
+        self.result_action = None
+        self.setWindowTitle(tr('Настройки надёжности проекта'))
+        self.setMinimumWidth(520)
+        from coordinator.settings import (
+            DEFAULT_TIMEOUT_LIMITS,
+            effective_settings_for_source,
+            get_project_override,
+        )
+        eff = effective_settings_for_source(self.workspace, self.source_path)
+        override = get_project_override(self.workspace, self.source_path)
+        self._timeout_key = {
+            'TIA_PORTAL': 'tia_total_timeout_seconds',
+            'STARTER': 'starter_timeout_seconds',
+            'WINCC_FLEXIBLE': 'winccflex_timeout_seconds',
+            'STEP7_CLASSIC': 'classic_timeout_seconds',
+        }.get(self.source_format, 'classic_timeout_seconds')
+        default_timeout = DEFAULT_TIMEOUT_LIMITS[self._timeout_key]
+        current_timeout = int(eff.resource_limits.get(self._timeout_key, default_timeout))
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        head = QLabel(title or Path(self.source_path).name)
+        head.setObjectName('settingsCardTitle')
+        head.setWordWrap(True)
+        layout.addWidget(head)
+        path_lbl = QLabel(self.source_path)
+        path_lbl.setObjectName('muted')
+        path_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        path_lbl.setWordWrap(True)
+        layout.addWidget(path_lbl)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+
+        grid.addWidget(QLabel(tr('Таймаут выгрузки (сек.)')), 0, 0)
+        timeout_row = QHBoxLayout()
+        self.timeout_spin = QSpinBox()
+        self.timeout_spin.setRange(60, 86400)
+        self.timeout_spin.setSingleStep(300)
+        self.timeout_spin.setValue(current_timeout)
+        timeout_row.addWidget(self.timeout_spin, 1)
+        boost_btn = QPushButton('×2')
+        boost_btn.setToolTip(tr('Увеличить текущий лимит времени вдвое'))
+        boost_btn.clicked.connect(lambda: self.timeout_spin.setValue(min(86400, self.timeout_spin.value() * 2)))
+        timeout_row.addWidget(boost_btn)
+        grid.addLayout(timeout_row, 0, 1)
+
+        grid.addWidget(QLabel(tr('Временная папка')), 1, 0)
+        scratch_row = QHBoxLayout()
+        self.scratch_edit = QLineEdit(str(override.get('scratch_directory') or (eff.scratch_root or '')))
+        self.scratch_edit.setPlaceholderText(tr('По умолчанию (внутри рабочей области)'))
+        scratch_row.addWidget(self.scratch_edit, 1)
+        browse_btn = QPushButton(tr('Выбрать…'))
+        browse_btn.clicked.connect(self._choose_scratch)
+        scratch_row.addWidget(browse_btn)
+        clear_scratch_btn = QPushButton(tr('Сбросить'))
+        clear_scratch_btn.clicked.connect(self.scratch_edit.clear)
+        scratch_row.addWidget(clear_scratch_btn)
+        grid.addLayout(scratch_row, 1, 1)
+
+        policy = eff.verification_policy
+        grid.addWidget(QLabel(tr('Проверка полноты')), 2, 0)
+        self.completeness_combo = self._make_policy_combo(_POLICY_COMPLETENESS_ITEMS, policy.get('completeness_check', 'strict'))
+        grid.addWidget(self.completeness_combo, 2, 1)
+
+        grid.addWidget(QLabel(tr('Повторная сверка SHA-256')), 3, 0)
+        self.sha_combo = self._make_policy_combo(_POLICY_SHA_ITEMS, policy.get('delivery_sha_recheck', 'immediate'))
+        grid.addWidget(self.sha_combo, 3, 1)
+
+        grid.addWidget(QLabel(tr('Актуальность исходника')), 4, 0)
+        self.freshness_combo = self._make_policy_combo(_POLICY_FRESHNESS_ITEMS, policy.get('source_freshness_check', 'strict'))
+        grid.addWidget(self.freshness_combo, 4, 1)
+        layout.addLayout(grid)
+
+        shield = QLabel(tr('Защита оригинального проекта (read-only) сохраняется во всех режимах.'))
+        shield.setObjectName('muted')
+        shield.setWordWrap(True)
+        layout.addWidget(shield)
+
+        buttons = QHBoxLayout()
+        self.reset_btn = QPushButton(tr('Сбросить настройки проекта'))
+        self.reset_btn.setEnabled(bool(override))
+        self.reset_btn.clicked.connect(self._reset_override)
+        buttons.addWidget(self.reset_btn)
+        buttons.addStretch()
+        cancel_btn = QPushButton(tr('Отмена'))
+        cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(cancel_btn)
+        self.save_btn = QPushButton(tr('Сохранить для проекта'))
+        self.save_btn.setObjectName('primaryButton')
+        self.save_btn.clicked.connect(lambda: self._save(retry=False))
+        buttons.addWidget(self.save_btn)
+        if can_retry:
+            self.save_retry_btn = QPushButton(tr('Сохранить и повторить'))
+            self.save_retry_btn.clicked.connect(lambda: self._save(retry=True))
+            buttons.addWidget(self.save_retry_btn)
+        layout.addLayout(buttons)
+
+    @staticmethod
+    def _make_policy_combo(items, selected):
+        box = QComboBox()
+        for key, label in items:
+            box.addItem(tr(label), key)
+        idx = box.findData(selected)
+        if idx >= 0:
+            box.setCurrentIndex(idx)
+        return box
+
+    def _choose_scratch(self):
+        chosen = QFileDialog.getExistingDirectory(self, tr('Выберите временную папку'), self.scratch_edit.text() or str(self.workspace))
+        if chosen:
+            self.scratch_edit.setText(chosen)
+
+    def _save(self, *, retry=False):
+        from coordinator.settings import save_project_override
+        save_project_override(
+            self.workspace,
+            self.source_path,
+            display_name=Path(self.source_path).stem,
+            resource_limits={self._timeout_key: int(self.timeout_spin.value())},
+            scratch_directory=self.scratch_edit.text().strip() or None,
+            verification_policy={
+                'completeness_check': self.completeness_combo.currentData(),
+                'delivery_sha_recheck': self.sha_combo.currentData(),
+                'source_freshness_check': self.freshness_combo.currentData(),
+            },
+        )
+        self.result_action = 'save_and_retry' if retry else 'save'
+        self.accept()
+
+    def _reset_override(self):
+        from coordinator.settings import clear_project_override
+        clear_project_override(self.workspace, self.source_path)
+        self.result_action = 'reset'
+        self.accept()

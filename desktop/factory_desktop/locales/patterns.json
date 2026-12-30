@@ -2859,5 +2859,61 @@
     "de": "SPS ↔ Antrieb · {0}",
     "zh": "PLC ↔ 驱动器 · {0}",
     "es": "PLC ↔ Accionamiento · {0}"
+  },
+  {
+    "regex": "^Сейчас: (.+)$",
+    "en": "Now: {0}",
+    "de": "Aktuell: {0}",
+    "zh": "当前：{0}",
+    "es": "Ahora: {0}"
+  },
+  {
+    "regex": "^Папка ([0-9a-fA-F]+)$",
+    "en": "Folder {0}",
+    "de": "Ordner {0}",
+    "zh": "文件夹 {0}",
+    "es": "Carpeta {0}"
+  },
+  {
+    "regex": "^Программа (\\d+)/(\\d+)$",
+    "en": "Program {0}/{1}",
+    "de": "Programm {0}/{1}",
+    "zh": "程序 {0}/{1}",
+    "es": "Programa {0}/{1}"
+  },
+  {
+    "regex": "^Выгружено (\\d+) из (\\d+) (.+?) \\((\\d+)%\\) · успешно: ([^·]+) · ошибок: ([^·]+) · осталось: (.+)$",
+    "en": "Exported {0} of {1} {2} ({3}%) · succeeded: {4} · errors: {5} · remaining: {6}",
+    "de": "Exportiert {0} von {1} {2} ({3}%) · erfolgreich: {4} · Fehler: {5} · verbleibend: {6}",
+    "zh": "已导出 {0} / {1} {2} ({3}%) · 成功：{4} · 错误：{5} · 剩余：{6}",
+    "es": "Exportado {0} de {1} {2} ({3}%) · correctos: {4} · errores: {5} · restantes: {6}"
+  },
+  {
+    "regex": "^Выгружено: (\\d+) (.+?) \\(общий объём уточняется\\) · ошибок: ([^·]+) · пропущено: (.+)$",
+    "en": "Exported: {0} {1} (total pending) · errors: {2} · skipped: {3}",
+    "de": "Exportiert: {0} {1} (Gesamtumfang wird ermittelt) · Fehler: {2} · übersprungen: {3}",
+    "zh": "已导出：{0} {1}（总量待确认）· 错误：{2} · 跳过：{3}",
+    "es": "Exportado: {0} {1} (total pendiente) · errores: {2} · omitidos: {3}"
+  },
+  {
+    "regex": "^Зафиксировано проблем объектов: (\\d+)\\.$",
+    "en": "Object issues recorded: {0}.",
+    "de": "Erfasste Objektprobleme: {0}.",
+    "zh": "记录的对象问题：{0}。",
+    "es": "Problemas de objetos registrados: {0}."
+  },
+  {
+    "regex": "^выгружено (\\d+) (.+)$",
+    "en": "exported {0} {1}",
+    "de": "exportiert {0} {1}",
+    "zh": "已导出 {0} {1}",
+    "es": "exportado {0} {1}"
+  },
+  {
+    "regex": "^Сохранённых индивидуальных настроек проектов: (\\d+)\\.$",
+    "en": "Saved per-project settings: {0}.",
+    "de": "Gespeicherte Projekteinstellungen: {0}.",
+    "zh": "已保存的项目单独设置数：{0}。",
+    "es": "Configuraciones por proyecto guardadas: {0}."
   }
 ]

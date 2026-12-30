@@ -210,3 +210,49 @@ class ManagedQueueTests(unittest.TestCase):
         with patch('coordinator.runner.ingest',side_effect=AssertionError('legacy inbox scanned')):
             self.step()
         self.assertEqual(q.snapshot(self.ws)['rows'][0]['state'],'SUCCEEDED')
+
+    def test_per_project_overrides_deferred_sha_and_adaptive_timeout_retry(self):
+        from coordinator.client import get_status
+        from coordinator.delivery import verify_job_delivery
+        from coordinator.settings import (
+            DEFAULT_TIMEOUT_LIMITS,
+            effective_settings_for_source,
+            set_verification_policy,
+        )
+
+        delivery_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(delivery_tmp.cleanup)
+        delivery_root = Path(delivery_tmp.name)
+        doc = demo_request()
+        doc['schema'] = 'factory-job-request-v3'
+        doc['delivery'] = {'destination': str(delivery_root)}
+        doc['source']['path'] = 'C:/Synthetic/LineA.s7p'
+        set_verification_policy(self.ws, {
+            'completeness_check': 'deferred',
+            'delivery_sha_recheck': 'deferred',
+            'source_freshness_check': 'skip',
+        })
+        q.append_requests(self.ws, [doc], ['C:/Synthetic'])
+        q.start(self.ws)
+        self.step()
+
+        status = get_status(doc['request_id'], self.ws)
+        self.assertEqual(status['state'], 'SUCCEEDED')
+        self.assertEqual(status['details']['delivery_status'], 'SAVED_SHA_DEFERRED')
+        summary = status['details']['verification_summary']
+        self.assertEqual(summary['source_protection'], 'ENFORCED')
+        self.assertEqual(summary['sha_recheck_status'], 'DEFERRED')
+        self.assertEqual(summary['completeness_check'], 'deferred')
+        self.assertFalse(summary['source_freshness_checked'])
+
+        verified = verify_job_delivery(self.ws, doc['request_id'])
+        self.assertEqual(verified['status'], 'VERIFIED')
+        status_after = get_status(doc['request_id'], self.ws)
+        self.assertEqual(status_after['details']['delivery_status'], 'VERIFIED')
+        self.assertEqual(status_after['details']['verification_summary']['sha_recheck_status'], 'VERIFIED')
+
+        retried = q.repeat(self.ws, doc['request_id'], overrides={'timeout_multiplier': 2.0, 'save_for_project': True})
+        self.assertEqual(len(retried), 1)
+        eff = effective_settings_for_source(self.ws, 'C:/Synthetic/LineA.s7p')
+        self.assertEqual(eff.resource_limits['classic_timeout_seconds'],
+                         DEFAULT_TIMEOUT_LIMITS['classic_timeout_seconds'] * 2)

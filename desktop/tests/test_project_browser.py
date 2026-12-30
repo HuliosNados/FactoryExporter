@@ -17,12 +17,16 @@ class ProjectBrowserTests(unittest.TestCase):
         self.tia=self.sources/'Machine_B/hmi.ap17';self.tia.parent.mkdir();self.tia.write_bytes(b'SYNTHETIC_TIA')
     def scan(self,caps=None):return browser.scan_projects(self.ws,[self.sources],self.dest,capabilities=caps or capabilities())
     def test_no_siemens_and_no_cf1_still_lists_both_families(self):
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.ws,'com_legacy')
         snapshot=self.scan();self.assertEqual(len(snapshot['projects']),2)
         self.assertEqual({r['family'] for r in snapshot['projects']},{'CLASSIC','TIA'})
         self.assertTrue(all(not r['ready'] for r in snapshot['projects']))
         self.assertTrue(any('STEP7' in r['issues'] for r in snapshot['projects'] if r['family']=='CLASSIC'))
         self.assertTrue(any('TIA Portal' in r['issues'] for r in snapshot['projects'] if r['family']=='TIA'))
     def test_missing_tia_does_not_block_classic_trial_readiness(self):
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.ws,'com_legacy')
         projects=self.scan(capabilities(classic=True))['projects']
         sm=next(r for r in projects if r['family']=='CLASSIC');tia=next(r for r in projects if r['family']=='TIA')
         self.assertTrue(sm['ready']);self.assertEqual(sm['readiness_code'],'READY_FOR_TRIAL')
@@ -33,6 +37,8 @@ class ProjectBrowserTests(unittest.TestCase):
         self.assertEqual(len(result['projects']),1);row=result['projects'][0]
         self.assertFalse(row['ready']);self.assertIn('Не найден файл',row['issues'])
     def test_missing_classic_container_files_block_readiness(self):
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.ws,'com_legacy')
         (self.sm.parent/'Global').rmdir()
         row=next(r for r in self.scan(capabilities(classic=True))['projects'] if r['family']=='CLASSIC')
         self.assertFalse(row['ready']);self.assertIn('Global',row['issues'])

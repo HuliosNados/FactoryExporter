@@ -608,7 +608,8 @@ def _run_supervisor(runtime,manifest_path,workspace,emit,stop_requested,*,retry_
     clean=False
     try:
         timeout = 9000 if manifest.get('export_mode') else 3000
-        result=run_hidden(powershell(False),args,job,workspace,emit,stop_requested,progress,timeout=timeout,native=True)
+        result=run_hidden(powershell(False),args,job,workspace,emit,stop_requested,progress,timeout=timeout,native=True,
+                          source_path=(manifest.get('project') or {}).get('ProjectPath'))
         return result
     finally:
         try:

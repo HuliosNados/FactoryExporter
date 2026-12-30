@@ -1,29 +1,38 @@
 """Short interaction feedback layered over the existing Qt theme."""
 import ctypes
 import sys
+import time
 import weakref
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QObject, QRectF, QVariantAnimation
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QObject, QRectF
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette
 from PySide6.QtWidgets import QListWidget, QPushButton, QToolButton
 
 
 _user_motion_enabled = True
 _sweeps = weakref.WeakSet()
+_sys_motion_cache = (0.0, True)
 
 
 def _system_motion_enabled():
-    """Respect Windows' client-area animation accessibility preference."""
+    """Respect Windows' client-area animation accessibility preference (cached briefly to avoid per-frame syscalls)."""
+    global _sys_motion_cache
     if sys.platform != 'win32':
         return True
+    now = time.monotonic()
+    cached_at, cached_val = _sys_motion_cache
+    if now - cached_at < 2.0:
+        return cached_val
     enabled = ctypes.c_int(1)
+    result = True
     try:
         # SPI_GETCLIENTAREAANIMATION: read-only; never write system preferences.
         if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0):
-            return bool(enabled.value)
+            result = bool(enabled.value)
     except (AttributeError, OSError):
         pass
-    return True
+    _sys_motion_cache = (now, result)
+    return result
 
 
 def motion_enabled():
@@ -32,8 +41,9 @@ def motion_enabled():
 
 def set_motion_enabled(enabled):
     """Set the application preference; Windows reduced motion always wins."""
-    global _user_motion_enabled
+    global _user_motion_enabled, _sys_motion_cache
     _user_motion_enabled = bool(enabled)
+    _sys_motion_cache = (0.0, True)
     if not motion_enabled():
         from .frame_motion import stop_motion
         stop_motion()
@@ -49,20 +59,28 @@ def set_motion_enabled(enabled):
 class _AccentSweep(QObject):
     def __init__(self, surface):
         super().__init__(surface)
+        from .frame_motion import FrameAnimation
         self.surface = surface
-        self.animation = QVariantAnimation(self)
-        self.animation.setDuration(150)
+        self.animation = FrameAnimation(surface)
+        self.animation.setDuration(140)
         _sweeps.add(self)
         self.animation.setStartValue(0.0)
         self.animation.setEndValue(1.0)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.animation.valueChanged.connect(lambda _: surface.update())
         self.animation.finished.connect(surface.update)
+        self._last_hover = 0.0
 
-    def play(self, *_):
-        if motion_enabled() and self.surface.isVisible() and self.surface.isEnabled():
-            self.animation.stop()
-            self.animation.start()
+    def play(self, *_, hover=False):
+        if not (motion_enabled() and self.surface.isVisible() and self.surface.isEnabled()):
+            return
+        now = time.monotonic()
+        if hover:
+            if self.animation.state() == QAbstractAnimation.State.Running or now - self._last_hover < 0.25:
+                return
+        self._last_hover = now
+        self.animation.stop()
+        self.animation.start()
 
     def paint(self, rect, radius):
         if (not rect.isValid() or not self.surface.isEnabled()
@@ -71,17 +89,14 @@ class _AccentSweep(QObject):
         step = float(self.animation.currentValue())
         rect = QRectF(rect).adjusted(2, 2, -2, -2)
         painter = QPainter(self.surface)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        clip = QPainterPath()
-        clip.addRoundedRect(rect, radius, radius)
-        painter.setClipPath(clip)
+        painter.setClipRect(rect)
         edge = rect.left() + rect.width() * step
-        gradient = QLinearGradient(edge - 70, rect.top(), edge + 70, rect.top())
+        gradient = QLinearGradient(edge - 64, rect.top(), edge + 64, rect.top())
         text = self.surface.palette().color(QPalette.ColorRole.WindowText)
         color = QColor('#00E6DC' if text.lightness() > 128 else '#00C1B6')
         clear = QColor(color)
         clear.setAlpha(0)
-        color.setAlpha(round(42 * (1.0 - step)))
+        color.setAlpha(round(38 * (1.0 - step)))
         gradient.setColorAt(0, clear)
         gradient.setColorAt(0.5, color)
         gradient.setColorAt(1, clear)
@@ -98,7 +113,7 @@ class MotionButton(QPushButton):
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        self.motion.play()
+        self.motion.play(hover=True)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -114,7 +129,7 @@ class MotionToolButton(QToolButton):
 
     def enterEvent(self, event):
         super().enterEvent(event)
-        self.motion.play()
+        self.motion.play(hover=True)
 
     def paintEvent(self, event):
         super().paintEvent(event)

@@ -1,7 +1,7 @@
 """A mouse-transparent snapshot reveals the theme on native window frames."""
 import math,time
 from PySide6.QtCore import Qt,QVariantAnimation,QEasingCurve,QPointF,QRectF
-from PySide6.QtGui import QPainter,QPainterPath
+from PySide6.QtGui import QBrush,QPainter,QPainterPath,QTransform
 from PySide6.QtWidgets import QWidget
 from .frame_motion import FrameAnimation
 
@@ -16,6 +16,13 @@ class ThemeReveal(QWidget):
     def __init__(self,window,snapshot,origin,new_snapshot=None):
         super().__init__(window)
         self.snapshot=snapshot;self.new_snapshot=new_snapshot;self.origin=QPointF(origin);self.fraction=0.0
+        self._new_brush=None
+        if new_snapshot is not None:
+            brush=QBrush(new_snapshot)
+            dpr=float(new_snapshot.devicePixelRatio() or 1.0)
+            if dpr!=1.0:
+                brush.setTransform(QTransform.fromScale(1.0/dpr, 1.0/dpr))
+            self._new_brush=brush
         self.radius=max(math.hypot(x-origin.x(),y-origin.y()) for x,y in
                         ((0,0),(window.width(),0),(0,window.height()),(window.width(),window.height())))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -27,7 +34,14 @@ class ThemeReveal(QWidget):
         self.animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self.animation.valueChanged.connect(self._advance)
         self.animation.finished.connect(self.finish)
-    def _advance(self,value):self.fraction=float(value);self.update()
+    def _advance(self,value):
+        self.fraction=float(value)
+        if self._new_brush is not None:
+            r = self.radius * self.fraction + 3.0
+            dirty = QRectF(self.origin.x() - r, self.origin.y() - r, 2.0 * r, 2.0 * r).toAlignedRect()
+            self.update(dirty.intersected(self.rect()))
+        else:
+            self.update()
     def finish(self):
         self.animation.stop();self.hide()
         window=self.parentWidget()
@@ -35,13 +49,28 @@ class ThemeReveal(QWidget):
         self.deleteLater()
     def paintEvent(self,event):
         if self.parentWidget().size()!=self.size():self.finish();return
-        path=QPainterPath();path.setFillRule(Qt.FillRule.OddEvenFill);path.addRect(QRectF(self.rect()))
         radius=self.radius*self.fraction
+        painter=QPainter(self)
+        if self._new_brush is not None:
+            # Fast raster path: blit old snapshot once, then span-fill the new
+            # theme directly inside the expanding circle with a texture brush
+            # instead of expensive full-screen OddEvenFill QPainterPath clipping.
+            exposed=event.rect()
+            dpr=float(self.snapshot.devicePixelRatio() or 1.0)
+            if dpr!=1.0:
+                src=QRectF(exposed.x()*dpr, exposed.y()*dpr, exposed.width()*dpr, exposed.height()*dpr)
+                painter.drawPixmap(QRectF(exposed), self.snapshot, src)
+            else:
+                painter.drawPixmap(exposed.topLeft(), self.snapshot, exposed)
+            if radius > 0.5:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self._new_brush)
+                painter.drawEllipse(self.origin, radius, radius)
+            return
+        path=QPainterPath();path.setFillRule(Qt.FillRule.OddEvenFill);path.addRect(QRectF(self.rect()))
         path.addEllipse(self.origin,radius,radius)
-        painter=QPainter(self);painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self.new_snapshot is not None:
-            # Two cached frames avoid relaying out/repainting the whole table at each frame.
-            painter.drawPixmap(0,0,self.new_snapshot)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setClipPath(path);painter.drawPixmap(0,0,self.snapshot)
 
 

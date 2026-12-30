@@ -224,6 +224,8 @@ class ProjectsV04Tests(unittest.TestCase):
             _receipt_components(root, receipt, status)
 
     def test_unregistered_classic_file_is_visible_and_blocked(self):
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.window.workspace, 'com_legacy')
         with patch('factory_desktop.services.classic_catalog.build_catalog',
                    return_value={'projects': [], 'raws': [], 'sources': [], 'scope': {}}):
             self.window.apply_snapshot({'mode': 'local', 'projects': [project('Не в COM.s7p', 'CLASSIC')],

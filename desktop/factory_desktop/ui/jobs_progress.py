@@ -66,7 +66,7 @@ class JobsProgressBar(QProgressBar):
         self._segment_outcomes = []
         self._animation=FrameTicker(self);self._animation.frame.connect(lambda _:self.update())
         self._visual=0.;self._value_target=0.;self._levels=[];self._level_targets=[];self._segment_ids=[]
-        self.fill_animation=FrameAnimation(self);self.fill_animation.setDuration(320)
+        self.fill_animation=FrameAnimation(self);self.fill_animation.setDuration(260)
         self.fill_animation.setStartValue(0);self.fill_animation.setEndValue(1)
         self.fill_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.fill_animation.valueChanged.connect(self._blend_fill)
@@ -79,7 +79,11 @@ class JobsProgressBar(QProgressBar):
         if hasattr(self,'fill_animation'):
             self.fill_animation.stop();self._visual=self._value_target=self._fraction();self.update()
     def show_progress(self,value):
-        super().setValue(value);self._value_target=self._fraction();self._animate_fill()
+        super().setValue(value)
+        target=self._fraction()
+        if target==self._value_target:
+            return
+        self._value_target=target;self._animate_fill()
     def _animate_fill(self):
         from .motion import motion_enabled
         if self._visual==self._value_target and self._levels==self._level_targets:return
@@ -113,18 +117,29 @@ class JobsProgressBar(QProgressBar):
             elif identifier == current and state in ACTIVE:
                 kind = 'active'
                 counts = row.get('counts') or {}
+                details = row.get('details') or {}
                 total, remaining = counts.get('total'), counts.get('remaining')
-                fraction = (max(0, min(total, total - remaining)) / total
-                            if type(total) is int and total > 0 and type(remaining) is int else None)
+                if type(total) is int and total > 0 and type(remaining) is int:
+                    fraction = max(0, min(total, total - remaining)) / total
+                elif (row.get('source_format') != 'TIA_PORTAL'
+                      and type(details.get('total')) is int and details['total'] > 0
+                      and type(details.get('processed')) is int):
+                    fraction = max(0, min(details['total'], details['processed'])) / details['total']
+                else:
+                    fraction = None
             else:
                 kind, fraction = 'waiting', 0.0
             self.segments.append((kind, fraction))
             self._segment_outcomes.append(outcome)
             targets.append(fraction or 0.0)
+        changed = (identifiers != self._segment_ids or targets != self._level_targets)
         if identifiers!=self._segment_ids:
             self.fill_animation.stop();self._segment_ids=identifiers;self._levels=list(targets)
-        self._level_targets=targets;self._animate_fill()
-        self._animate_if_needed();self.update()
+        self._level_targets=targets
+        if changed:
+            self._animate_fill()
+            self.update()
+        self._animate_if_needed()
     def layout_mode(self):
         count=len(self.segments or ())
         return 'segmented' if count and (self.width()-3*(count-1))/count>=20 else 'continuous'

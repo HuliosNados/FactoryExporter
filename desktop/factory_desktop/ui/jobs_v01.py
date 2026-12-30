@@ -229,6 +229,19 @@ class JobsModel(RecordModel):
             return Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter
         return super().headerData(section,orientation,role)
 
+    def replace_or_update(self, rows):
+        """Update rows in place via dataChanged when row identities match to avoid table layout resets."""
+        if len(rows) == len(self.rows) and [r.get('entry_id') or r.get('job_id') for r in rows] == [r.get('entry_id') or r.get('job_id') for r in self.rows]:
+            old_rows = self.rows
+            self.rows = rows
+            last_col = max(0, len(self.columns) - 1)
+            for idx, (old, new) in enumerate(zip(old_rows, rows)):
+                if old != new:
+                    self.dataChanged.emit(self.index(idx, 0), self.index(idx, last_col))
+            return True
+        self.replace(rows)
+        return False
+
     def flags(self,index):
         base=super().flags(index)
         if not index.isValid():
@@ -367,12 +380,18 @@ class JobView(QTableView):
         if self._dragging_job_id is not None or self._drop_indicator_y is not None:
             self._dragging_job_id=None;self._drop_indicator_y=None;self._drop_indicator_changed=False
             self.viewport().update()
+    def _update_hover_rect(self, row):
+        if row >= 0:
+            vp = self.viewport()
+            vp.update(0, self.rowViewportPosition(row), vp.width(), self.rowHeight(row))
+
     def mouseMoveEvent(self,event):
         pos=event.position().toPoint()
         idx=self.indexAt(pos)
         hover=idx.row() if idx.isValid() else -1
         if hover!=self._hover_row:
-            self._hover_row=hover;self.viewport().update()
+            prev=self._hover_row;self._hover_row=hover
+            self._update_hover_rect(prev);self._update_hover_rect(hover)
         if idx.isValid() and idx.column()==0 and self.order_editable() and self.waiting(self.model().record(idx)):
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
         else:
@@ -380,7 +399,7 @@ class JobView(QTableView):
         super().mouseMoveEvent(event)
     def leaveEvent(self,event):
         if self._hover_row!=-1:
-            self._hover_row=-1;self.viewport().update()
+            prev=self._hover_row;self._hover_row=-1;self._update_hover_rect(prev)
         self.viewport().unsetCursor()
         super().leaveEvent(event)
     def startDrag(self,actions):
@@ -620,6 +639,7 @@ class JobsMixin:
         inspector.addWidget(self.job_inspector_toggle, alignment=Qt.AlignmentFlag.AlignLeft)
         self.job_inspector = JobDetailsPanel(compact=True)
         self.job_inspector.technical_requested.connect(self.operator_technical_details)
+        self.job_inspector.quick_action_requested.connect(self.handle_job_quick_action)
         inspector.addWidget(self.job_inspector, 1)
 
         self.jobs_splitter.addWidget(self._job_inspector_frame)
@@ -637,6 +657,7 @@ class JobsMixin:
         self._job_inspector_timer.timeout.connect(self._update_job_inspector)
         self.job_table.selectionModel().selectionChanged.connect(self._schedule_job_inspector)
         self.job_proxy.modelReset.connect(self._schedule_job_inspector)
+        self.job_proxy.dataChanged.connect(self._schedule_job_inspector)
 
     def _resize_job_inspector(self, expanded):
         """Give collapsed space back to the table and restore the last open size."""
@@ -648,7 +669,11 @@ class JobsMixin:
         self.job_inspector.setVisible(expanded)
         self.jobs_splitter.setStretchFactor(1, int(expanded))
         total = max(0, self.jobs_splitter.height() - self.jobs_splitter.handleWidth())
-        diagnostic_visible = self.job_inspector.diagnostic_panel.isVisible()
+        diagnostic_visible = (
+            self.job_inspector.diagnostic_panel.isVisible()
+            or self.job_inspector.quick_actions_widget.isVisible()
+            or self.job_inspector.verification_note.isVisible()
+        )
         preferred = self._job_inspector_height or (236 if diagnostic_visible else max(164, min(225, total // 2)))
         # Reserve a full table row and its header even at the smallest window size.
         table_min = (self.job_table.horizontalHeader().height()
@@ -694,9 +719,16 @@ class JobsMixin:
         def finish(detail, error=None):
             self._job_inspector_reading = False
             if self._inspected_job().get('job_id') == identifier:
-                was_diagnostic_visible = self.job_inspector.diagnostic_panel.isVisible()
+                was_expanded_extra = (
+                    self.job_inspector.diagnostic_panel.isVisible()
+                    or self.job_inspector.quick_actions_widget.isVisible()
+                )
                 self.job_inspector.set_detail(detail, message='Не удалось прочитать сведения о задании.')
-                if self.job_inspector.diagnostic_panel.isVisible() and not was_diagnostic_visible:
+                has_expanded_extra = (
+                    self.job_inspector.diagnostic_panel.isVisible()
+                    or self.job_inspector.quick_actions_widget.isVisible()
+                )
+                if has_expanded_extra and not was_expanded_extra:
                     self._resize_job_inspector(True)
                 if error:
                     self.log(error)
@@ -967,10 +999,91 @@ class JobsMixin:
         if not row.get('job_id'):return
         def ready(detail):
             dialog=JobDetailsDialog(self,detail);dialog.technical_requested.connect(self.operator_technical_details)
+            dialog.quick_action_requested.connect(self.handle_job_quick_action)
             self._detail_dialogs.append(dialog)
             dialog.finished.connect(lambda _:self._detail_dialogs.remove(dialog) if dialog in self._detail_dialogs else None)
             dialog.show()
         self._read_operator_details(row, ready, self.log)
+
+    def handle_job_quick_action(self, job_id, action):
+        """Execute a contextual reliability quick-fix action from the job inspector or result window."""
+        from PySide6.QtWidgets import QFileDialog
+        from coordinator import managed_queue
+        from coordinator.delivery import verify_job_delivery
+        from .job_details import ProjectReliabilityDialog
+
+        action_id = str((action or {}).get('id') or '')
+        params = dict((action or {}).get('params') or {})
+        detail = self.job_inspector.detail if (self.job_inspector.detail or {}).get('job_id') == job_id else None
+        if detail is None:
+            for dlg in self._detail_dialogs:
+                if (dlg.detail or {}).get('job_id') == job_id:
+                    detail = dlg.detail
+                    break
+
+        if action_id == 'verify_delivery_now':
+            def _verify():
+                verify_job_delivery(self.workspace, job_id)
+                self._job_inspector_revision = None
+                return 'SHA_VERIFIED'
+            self.operator_command(_verify, tr('Проверка контрольных сумм SHA-256…'))
+            return
+
+        if action_id == 'check_environment':
+            env_key = params.get('env')
+            dispatch = {
+                'classic': getattr(self, 'classic_readiness', None),
+                'tia': getattr(self, 'tia_readiness', None),
+                'starter': getattr(self, 'starter_readiness', None),
+                'winccflex': getattr(self, 'winccflex_readiness', None),
+            }.get(env_key)
+            if callable(dispatch):
+                dispatch()
+            return
+
+        if action_id == 'choose_scratch_retry':
+            chosen = QFileDialog.getExistingDirectory(self, tr('Выберите временную папку'), str(self.workspace))
+            if not chosen:
+                return
+            overrides = dict(params, scratch_directory=chosen)
+            self.operator_command(lambda: managed_queue.repeat(self.workspace, job_id, overrides=overrides),
+                                  tr('Сохранение временной папки и повтор задания…'))
+            if hasattr(self, '_refresh_reliability_settings_ui'):
+                self._refresh_reliability_settings_ui()
+            return
+
+        if action_id == 'project_settings':
+            src_path = (detail or {}).get('source_path') or ''
+            if not src_path:
+                return
+            dialog = ProjectReliabilityDialog(
+                self, self.workspace,
+                source_path=src_path,
+                title=(detail or {}).get('title', ''),
+                source_format=(detail or {}).get('source_format', ''),
+                can_retry=bool(params.get('can_retry')),
+            )
+            if dialog.exec() == dialog.DialogCode.Accepted:
+                self._job_inspector_revision = None
+                if hasattr(self, '_refresh_reliability_settings_ui'):
+                    self._refresh_reliability_settings_ui()
+                if dialog.result_action == 'save_and_retry':
+                    self.operator_command(lambda: managed_queue.repeat(self.workspace, job_id),
+                                          tr('Настройки сохранены · добавление новой попытки…'))
+                else:
+                    self._schedule_job_inspector()
+            return
+
+        if action_id in ('increase_timeout_retry', 'retry_stage_recovery', 'switch_classic_com_retry',
+                         'switch_tia_compact_retry', 'allow_low_ram_retry', 'refresh_source_retry'):
+            def _do_retry():
+                result = managed_queue.repeat(self.workspace, job_id, overrides=params)
+                self._job_inspector_revision = None
+                return result
+            self.operator_command(_do_retry, tr('Применение параметров и добавление новой попытки…'))
+            if hasattr(self, '_refresh_reliability_settings_ui'):
+                self._refresh_reliability_settings_ui()
+            return
 
     def _read_operator_details(self, row, ready, failed):
         """Read and verify a job description in the background for either presenter."""
@@ -1094,6 +1207,8 @@ class JobsMixin:
         self.progress_bar.setVisible(show_current_details)
         if not live:
             self._export_stage=''
+            self._export_object=''
+            self._export_volume=''
             self.progress_title.setText('Текущий проект · '+('пауза' if mode=='paused' else 'ожидание'))
             self.progress_bar.setRange(0,100);self.progress_bar.show_progress(0)
             self.progress_bar.setFormat('Очередь приостановлена' if mode=='paused' else 'Нет выполняемого проекта')
@@ -1113,25 +1228,61 @@ class JobsMixin:
         object_name=(row.get('details') or {}).get('current_object_name') or current.get('worker_block') or current.get('current_object')
         program=current.get('worker_program') or current.get('current_program')
         raw_location=' · '.join(str(v) for v in (program,(row.get('details') or {}).get('current_object_path') or object_name) if v)
-        location=' · '.join(str(v) for v in (program if program and human_object(program)==program else '',human_object(object_name)) if v)
+        clean_program = program if program and human_object(program) == program else ''
+        clean_object = human_object(object_name) if object_name else ''
+        location=' · '.join(str(v) for v in (clean_program, clean_object) if v) or 'Объект ещё не указан'
         self.progress_title.setText(row['name']+' · '+environment(row))
         counts=counts_from_status(row,current.get('worker_block_summary'))
         fmt=lambda n:'—' if n is None else str(n)
+        unit = counts.get('unit') or current.get('unit') or 'объектов'
+        is_tia = row.get('source_format') == 'TIA_PORTAL' or bool((row.get('details') or {}).get('tia_native_run'))
         if counts['total'] and counts['remaining'] is not None:
             processed=max(0,min(counts['total'],counts['total']-counts['remaining']));maximum=counts['total']
-        elif row['execution_kind']=='SIMULATED' and current['total'] and current['processed'] is not None:
-            processed=current['processed'];maximum=current['total']
-        else:processed=maximum=None
-        self.progress_bar.setRange(0,(maximum or 0) if executing else (maximum or 100))
-        if not executing and not maximum:self.progress_bar.show_progress(0)
-        if maximum:self.progress_bar.show_progress(processed)
-        self.progress_bar.setFormat(f'{processed} / {maximum} · %p%' if maximum else 'Объём этапа неизвестен')
+        elif not is_tia and current.get('total') and current.get('processed') is not None:
+            processed=max(0,min(current['total'],current['processed']));maximum=current['total']
+        else:
+            processed=maximum=None
+        observed_done = counts['success'] if counts.get('success') is not None else current.get('processed')
+        pct = int(round(100 * processed / maximum)) if maximum else None
+        if total and maximum and executing:
+            weighted_pct = int(round(100 * (done + processed / maximum) / total))
+            self.overall_progress_bar.show_progress(weighted_pct)
+            self.overall_progress_summary.setText(f'{done} из {total} обработано · {weighted_pct}%')
+        target_max = (maximum or 0) if executing else (maximum or 100)
+        if self.progress_bar.minimum() != 0 or self.progress_bar.maximum() != target_max:
+            self.progress_bar.setRange(0, target_max)
+        if not executing and not maximum:
+            self.progress_bar.show_progress(0)
+        if maximum:
+            self.progress_bar.show_progress(processed)
+        self.progress_bar.setFormat(f'{processed} / {maximum} {unit} · {pct}%' if maximum else 'Объём этапа неизвестен')
         elapsed=current.get('elapsed_seconds')
         if elapsed is not None and not current['finished']:elapsed+=int(time.monotonic()-self._progress_observed)
         self.current_elapsed.setText('Прошло: '+clock(elapsed));self.current_stage.setText(stage)
-        self.current_stage.setToolTip(raw_stage);self.current_object.setText(location);self.current_object.setToolTip(raw_location)
-        lines=[stage,location,f'Прошло: {clock(elapsed)}',
-            f'Всего: {fmt(counts["total"])} · успешно: {fmt(counts["success"])} · ошибок: {fmt(counts["errors"])} · пропущено: {fmt(counts["skipped"])} · осталось: {fmt(counts["remaining"])}']
+        self.current_stage.setToolTip(raw_stage)
+        current_label = f'Сейчас: {location}' if clean_program or clean_object else location
+        self.current_object.setText(current_label);self.current_object.setToolTip(raw_location or location)
+        if maximum:
+            volume_short = f'{processed} / {maximum} {unit} ({pct}%)'
+            counter_line = (
+                f'Выгружено {processed} из {maximum} {unit} ({pct}%) · '
+                f'успешно: {fmt(counts["success"])} · ошибок: {fmt(counts["errors"])} · '
+                f'осталось: {fmt(counts["remaining"])}'
+            )
+        elif observed_done is not None:
+            volume_short = f'выгружено {observed_done} {unit}'
+            counter_line = (
+                f'Выгружено: {observed_done} {unit} (общий объём уточняется) · '
+                f'ошибок: {fmt(counts["errors"])} · пропущено: {fmt(counts["skipped"])}'
+            )
+        else:
+            volume_short = ''
+            counter_line = (
+                f'Всего: {fmt(counts["total"])} · успешно: {fmt(counts["success"])} · '
+                f'ошибок: {fmt(counts["errors"])} · пропущено: {fmt(counts["skipped"])} · '
+                f'осталось: {fmt(counts["remaining"])}'
+            )
+        lines=[stage,location,f'Прошло: {clock(elapsed)}',counter_line]
         eta=(current.get('worker_block_summary') or {}).get('eta_seconds')
         lines[-1]+=' · до конца AWL ≈ '+clock(eta) if eta is not None else ''
         if pause:lines.insert(0,pause)
@@ -1139,6 +1290,8 @@ class JobsMixin:
         self.progress_details.set_display_text(lines[-1])
         self.progress_details.setToolTip('\n'.join(lines)+'\n'+raw_location)
         self.progress_bar.setToolTip(TIPS['queue_total'])
+        self._export_object = location if (clean_program or clean_object) and location != 'Объект проекта' else ''
+        self._export_volume = volume_short
         self._export_status=row['name']+' | '+(pause or stage)+' · '+location+'\n'+lines[-1]
         self._render_bottom_status()
 
@@ -1154,14 +1307,14 @@ class JobsMixin:
         pause=(self._progress_snapshot or {}).get('queue_pause_message','')
         rows=[display_row(dict(row,claimed=row['job_id']==control['current_job_id']),control['mode'],control['current_job_id'],pause) for row in source]
         if rows!=self.job_model.rows:
-            selected=self.job_proxy.record(self.job_table.currentIndex());identifier=selected.get('entry_id') or selected.get('job_id')
-            vertical=self.job_table.verticalScrollBar();horizontal=self.job_table.horizontalScrollBar();v,h=vertical.value(),horizontal.value()
-            self.job_model.replace(rows)
-            for n,row in enumerate(rows):
-                if identifier and (row.get('entry_id') or row['job_id'])==identifier:
-                    index=self.job_proxy.mapFromSource(self.job_model.index(n,0));self.job_table.setCurrentIndex(index)
-                    self.job_table.selectionModel().select(index,QItemSelectionModel.SelectionFlag.ClearAndSelect|QItemSelectionModel.SelectionFlag.Rows);break
-            self.job_table.doItemsLayout();vertical.setValue(v);horizontal.setValue(h)
+            if not self.job_model.replace_or_update(rows):
+                selected=self.job_proxy.record(self.job_table.currentIndex());identifier=selected.get('entry_id') or selected.get('job_id')
+                vertical=self.job_table.verticalScrollBar();horizontal=self.job_table.horizontalScrollBar();v,h=vertical.value(),horizontal.value()
+                for n,row in enumerate(rows):
+                    if identifier and (row.get('entry_id') or row['job_id'])==identifier:
+                        index=self.job_proxy.mapFromSource(self.job_model.index(n,0));self.job_table.setCurrentIndex(index)
+                        self.job_table.selectionModel().select(index,QItemSelectionModel.SelectionFlag.ClearAndSelect|QItemSelectionModel.SelectionFlag.Rows);break
+                self.job_table.doItemsLayout();vertical.setValue(v);horizontal.setValue(h)
         self.jobs_count_label.setText(('История' if history else 'Заданий')+' · '+str(len(rows)))
         self.update_operator_actions()
 

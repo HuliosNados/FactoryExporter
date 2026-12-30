@@ -26,6 +26,7 @@ import io
 import json
 import os
 import re
+import time
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -1019,11 +1020,15 @@ def _read_s7p_standalone(
             'symbol_count': len(smap),
         }
         if emit:
+            prog_label = pnames[0] if pnames else fhex
             emit(
                 phase='NATIVE_READER_READING',
-                current_program=pnames[0] if pnames else fhex,
+                current_program=prog_label,
+                current_object=f'Папка {fhex}',
                 processed=idx - 1,
                 total=len(physical_dirs),
+                remaining=len(physical_dirs) - (idx - 1),
+                progress_unit='программ',
             )
         f_payload = read_folder(
             fdir,
@@ -1058,9 +1063,30 @@ def _read_s7p_with_catalog(
 ) -> dict[str, Any]:
     """Read `.s7p` using full `ClassicV1Reader` (Subsystems 01..12 including HW_DB_V3 + NetPro)."""
     if emit:
-        emit(phase='NATIVE_READER_READING', current_program=s7p_path.stem, processed=0, total=None)
+        emit(
+            phase='NATIVE_READER_READING',
+            current_program=s7p_path.stem,
+            current_object='Объектная модель проекта',
+            processed=0,
+            total=None,
+            progress_unit='программ',
+        )
     reader = ClassicV1Reader(meta_root, ser_file)
-    payload = reader.read_project(s7p_path, options=opts)
+
+    def _on_folder(index: int, total_folders: int, fb: Any) -> None:
+        if emit:
+            prog_name = fb.program_names[0] if getattr(fb, 'program_names', None) else fb.folder_hex
+            emit(
+                phase='NATIVE_READER_READING',
+                current_program=prog_name,
+                current_object=f'Папка {fb.folder_hex}',
+                processed=index - 1,
+                total=total_folders,
+                remaining=max(0, total_folders - (index - 1)),
+                progress_unit='программ',
+            )
+
+    payload = reader.read_project(s7p_path, options=opts, on_folder=_on_folder)
     readable = (payload.get('object_model') or {}).get('readable') or {}
     sym_cat = readable.get('symbol_catalog') or {}
     tables_by_id = {t['id']: t for t in sym_cat.get('tables', ()) if t.get('id') is not None}
@@ -1149,6 +1175,7 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
     from .delivery import validate_destination
     from .files import validate_source_workspace
     from .native_execution import helpers
+    from .settings import effective_settings_for_source
 
     request = validate_request(request)
     if not is_native_reader_request(request):
@@ -1159,7 +1186,9 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
     source = source_path(request['source']['path'])
     if source.suffix.lower() != '.s7p' or not source.is_file():
         raise ValueError('CLASSIC_NATIVE_SOURCE_REQUIRED')
-    if digest(source) != request['source']['expected_sha256']:
+    eff = effective_settings_for_source(workspace, str(source))
+    check_freshness = eff.verification_policy.get('source_freshness_check', 'strict') != 'skip'
+    if check_freshness and digest(source) != request['source']['expected_sha256']:
         raise ValueError('CLASSIC_SOURCE_CHANGED')
     validate_source_workspace(workspace, source)
     destination = validate_destination(request['delivery']['destination'], workspace, source)
@@ -1176,7 +1205,7 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
     atomic_json(job / 'REQUEST.json', request, immutable=True)
 
     before = helpers()[0].tree_manifest(source.parent, do_hash=True)
-    if not before.get('complete') or digest(source) != request['source']['expected_sha256']:
+    if not before.get('complete') or (check_freshness and digest(source) != request['source']['expected_sha256']):
         raise ValueError('CLASSIC_ORIGINAL_MANIFEST_REQUIRED')
     atomic_json(job / 'SOURCE_BEFORE.json', before, immutable=True)
 
@@ -1250,6 +1279,26 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
     protected_count = 0
     programs_with_blocks = 0
     total_folders = len(read_result['folders'])
+    total_user_blocks = sum(
+        1
+        for folder in read_result['folders']
+        for blk in folder.get('blocks', ())
+        if (blk.get('identity') or {}).get('kind') in USER_BLOCK_KINDS
+    )
+    blocks_done = 0
+    last_emit_mono = 0.0
+    if total_user_blocks:
+        emit(
+            phase='NATIVE_READER_WRITING',
+            current_program=project_name,
+            current_object='Подготовка блоков',
+            processed=0,
+            total=total_user_blocks,
+            remaining=total_user_blocks,
+            exported=0,
+            protected=0,
+            progress_unit='блоков',
+        )
 
     for prog_index, folder in enumerate(read_result['folders'], 1):
         if stop_requested():
@@ -1407,6 +1456,7 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
                     'File': str(awl_path),
                     'Message': 'Safety-language block. Source export is intentionally skipped; metadata remains available.',
                 })
+                blocks_done += 1
                 continue
 
             awl_text = render_block_awl(blk)
@@ -1437,12 +1487,35 @@ def execute_native_reader(workspace, request, emit, stop_requested) -> dict[str,
                 xref_all_rows.extend(bx)
                 calls_all_rows.extend(bc)
 
-        emit(
-            phase='NATIVE_READER_WRITING',
-            current_program=prog_name,
-            processed=prog_index,
-            total=total_folders,
-        )
+            blocks_done += 1
+            now_mono = time.monotonic()
+            if (blocks_done == 1 or blocks_done == total_user_blocks
+                    or blocks_done % 10 == 0 or now_mono - last_emit_mono >= 0.12):
+                last_emit_mono = now_mono
+                emit(
+                    phase='NATIVE_READER_WRITING',
+                    current_program=prog_name,
+                    current_object=block_name,
+                    processed=blocks_done,
+                    total=total_user_blocks or total_folders,
+                    remaining=max(0, (total_user_blocks - blocks_done) if total_user_blocks else (total_folders - prog_index)),
+                    exported=exported_count,
+                    protected=protected_count,
+                    progress_unit='блоков' if total_user_blocks else 'программ',
+                )
+
+        if not user_blocks:
+            emit(
+                phase='NATIVE_READER_WRITING',
+                current_program=prog_name,
+                current_object=f'Программа {prog_index}/{total_folders}',
+                processed=blocks_done if total_user_blocks else prog_index,
+                total=total_user_blocks or total_folders,
+                remaining=max(0, (total_user_blocks - blocks_done) if total_user_blocks else (total_folders - prog_index)),
+                exported=exported_count,
+                protected=protected_count,
+                progress_unit='блоков' if total_user_blocks else 'программ',
+            )
 
     # Write derived tables for RAW Browser (Symbols / Calls / Cross-References)
     derived_dir = within(output, 'derived')

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 import csv
 import io
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import re
@@ -23,7 +24,12 @@ from .winccflex_catalog import winccflex_index_artifact
 
 
 TRACE_SCHEMA = 'factory-signal-trace-v1'
-TRACE_CACHE_VERSION = 6
+TRACE_CACHE_VERSION = 9
+
+# These are the owner IDs in the audited Classic RAW directory contract.
+_CLASSIC_PROGRAM_PATH = re.compile(
+    r'source/controllers/(c4_[0-9a-f]{24}|unresolved_p4_[0-9a-f]{24})/'
+    r'programs/(p4_[0-9a-f]{24})/(?:blocks/[^/]+|symbol_table\.asc)', re.IGNORECASE)
 
 STAGES: tuple[tuple[str, str], ...] = (
     ('PDF', 'Схема PDF'),
@@ -78,6 +84,9 @@ class SignalGraph:
         self._db_field_to_addr: dict[tuple[str, str], str] = {}
         self._finalized = False
         self._parts: dict[str, SignalGraph] = {}
+        self._connections = defaultdict(set)
+        self._cpu_addresses = defaultdict(set)
+        self._classic_names = {}
         self._db_sources = []
         self._split_done = False
         self._library_wide = False
@@ -130,10 +139,14 @@ class SignalGraph:
     ) -> None:
         cleaned = ai_pack._clean_pdf_text(text)
         addrs: set[str] = set()
-        for m in _PDF_ADDR_SCAN_RE.finditer(cleaned):
-            norm = normalize_siemens_addr(m.group(0))
+        address_text: dict[str, str] = {}
+        for match in _PDF_ADDR_SCAN_RE.finditer(text):
+            literal = match.group(0)
+            norm = normalize_siemens_addr(literal)
             if norm:
                 addrs.add(norm)
+                for variant in addr_variants(norm):
+                    address_text.setdefault(variant, literal)
         params: set[str] = set()
         for m in _PDF_PARAM_SCAN_RE.finditer(cleaned):
             np = normalize_drive_param(m.group(1))
@@ -154,6 +167,7 @@ class SignalGraph:
             project_pack_id=project_pack_id,
             system_id=system_id,
             addresses=sorted(addrs),
+            address_text=address_text,
             params=sorted(params),
             eplans=sorted(eplans),
         ))
@@ -169,6 +183,7 @@ class SignalGraph:
         raw_sha256: str,
         object_id: str = '',
         controller: str = '',
+        relative_member: str = '',
     ) -> None:
         """Ingest one verified RAW text member (CSV/JSON/XML/AML/AWL/VBS) into the graph."""
         norm_member = str(member or '').replace('\\', '/')
@@ -176,6 +191,14 @@ class SignalGraph:
         fname_upper = fname.upper()
         suffix = Path(norm_member).suffix.lower()
         proj_name = (self.projects.get(project_pack_id) or {}).get('display_name') or project_pack_id
+        unassigned_program = ''
+        owner_path = relative_member.replace('\\', '/') if relative_member else norm_member
+        if environment == 'STEP7_CLASSIC' and (program_path := _CLASSIC_PROGRAM_PATH.fullmatch(owner_path)):
+            owner, program = (part.lower() for part in program_path.groups())
+            if owner == 'unresolved_' + program:
+                unassigned_program = owner
+            elif owner.startswith('c4_'):
+                controller = owner
 
         base_meta = dict(
             project_pack_id=project_pack_id,
@@ -186,6 +209,7 @@ class SignalGraph:
             raw_sha256=raw_sha256,
             object_id=object_id or norm_member,
             controller=controller,
+            unassigned_program=unassigned_program,
         )
 
         # --- WinCC flexible 2008 ---
@@ -345,16 +369,29 @@ class SignalGraph:
             return
 
         # --- STEP 7 Classic ---
-        if fname_upper == 'SYMBOLS.CSV' and suffix == '.csv':
+        if environment == 'STEP7_CLASSIC' and fname_upper == 'STEP7_PROGRAM_INSTANCES.CSV':
+            for key, info in ai_pack.parse_classic_program_instances_csv(text).items():
+                if key == info['controller_id']:
+                    self._classic_names[project_pack_id, version_id, key] = info['controller']
+            return
+        program_symbols = fname_upper == 'SYMBOL_TABLE.ASC' and bool(controller or unassigned_program)
+        if fname_upper == 'SYMBOLS.CSV' or program_symbols:
             table = Path(norm_member).parent.name
-            for row_idx, row in enumerate(ai_pack.parse_classic_symbols_csv(text, table), 2):
+            if program_symbols:
+                rows = ((index, ai_pack.parse_classic_symbol_line(line))
+                        for index, line in enumerate(text.splitlines(), 1))
+            else:
+                rows = enumerate(ai_pack.parse_classic_symbols_csv(text, table), 2)
+            for row_idx, row in rows:
+                if row is None:
+                    continue
                 norm_addr = normalize_siemens_addr(row.get('address'))
                 sym = (row.get('symbol') or '').strip()
                 if not sym:
                     continue
                 if norm_addr.startswith('DB') and '.' not in norm_addr:
                     num = int(norm_addr[2:])
-                    self._db_sources.append((project_pack_id, version_id, num, sym))
+                    self._db_sources.append((project_pack_id, version_id, controller, num, sym))
                     self._db_name_to_num[sym.casefold()] = num
                     self._db_num_to_name[num] = sym
                 self.plc_symbols.append(dict(
@@ -439,10 +476,15 @@ class SignalGraph:
             return
 
         # --- TIA Portal Openness XML ---
+        if environment == 'TIA_PORTAL' and fname_upper == 'OBJECTS.JSONL':
+            self._read_cpu_addresses(project_pack_id, version_id, text)
+            return
         if suffix == '.xml':
             m = ai_pack._SIEMENS_TYPE_RE.search(text[:8192])
             stype = m.group(1) if m else ''
-            if stype == 'SW.Tags.PlcTag':
+            if stype == 'Hmi.Communication.Connection':
+                self._read_connection(project_pack_id, version_id, controller, text)
+            elif stype == 'SW.Tags.PlcTag':
                 item = ai_pack.parse_plc_tag(text)
                 if item and item.get('name'):
                     self.plc_symbols.append(dict(
@@ -477,7 +519,7 @@ class SignalGraph:
                     db_name = db_item.get('name') or f'DB{db_num}'
                     if isinstance(db_num, int) or str(db_num).isdigit():
                         num_i = int(db_num)
-                        self._db_sources.append((project_pack_id, version_id, num_i, db_name))
+                        self._db_sources.append((project_pack_id, version_id, controller, num_i, db_name))
                         self._db_name_to_num[db_name.casefold()] = num_i
                         self._db_num_to_name[num_i] = db_name
                         for fld in db_item.get('members') or ():
@@ -569,6 +611,56 @@ class SignalGraph:
             elif stype.startswith('Hmi.Alarm.'):
                 self._ingest_tia_alarm_xml(base_meta, text)
 
+    def _read_connection(self, pid, version, panel, text):
+        try:
+            node = ET.fromstring(text).find('Hmi.Communication.Connection')
+            if node is None or node.findtext('AttributeList/InterfaceType') != 'ETHERNET':
+                return
+            name = node.findtext('AttributeList/Name')
+            values = {}
+            for pair in node.iter('Hmi.Communication.NameValuePair'):
+                key = pair.findtext('AttributeList/Name')
+                if key in ('RemStAddress', 'Rack', 'Slot'):
+                    if key in values:
+                        return
+                    values[key] = pair.findtext('AttributeList/Value')
+            ip = str(IPv4Address(values['RemStAddress']))
+            if name and panel and ip != '0.0.0.0':
+                self._connections[pid, version, panel, name].add((ip, values.get('Rack'), values.get('Slot')))
+        except (ET.ParseError, KeyError, ValueError):
+            return
+
+    def _read_cpu_addresses(self, pid, version, text):
+        # A station may contain other network nodes. Only take interfaces
+        # under the same CPU item as the exported PLC software.
+        try:
+            cpus = {}
+            nodes = []
+            software = defaultdict(set)
+            for line in text.splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                path = row.get('native_path') or ''
+                attrs = row.get('attributes') or {}
+                if attrs.get('Classification') == 'CPU':
+                    cpus[path] = str(attrs.get('PositionNumber', ''))
+                native_type = row.get('native_type') or ''
+                if native_type == 'Siemens.Engineering.HW.Node':
+                    interface = path.partition('/Service:NetworkInterface/')[0]
+                    nodes.append((interface.rpartition('/DeviceItems[')[0], attrs.get('Address')))
+                elif native_type.startswith('Siemens.Engineering.SW.'):
+                    parent, marker, _ = path.partition('/SoftwareContainerOwner/ProgramInstance/')
+                    owner = row.get('controller_or_hmi_id') or row.get('program_instance_id')
+                    if marker and owner:
+                        software[parent].add(' / '.join(filter(None, (row.get('station_id'), owner))))
+            for parent, ip in nodes:
+                if parent in cpus and isinstance(ip, str) and '.' in ip:
+                    for key in software[parent]:
+                        self._cpu_addresses[pid, version, key].add((ip, cpus[parent]))
+        except (ValueError, AttributeError):
+            return
+
     def _add_tia_hmi_tag(self, base_meta: dict[str, Any], item: dict[str, Any]) -> None:
         raw_addr = (item.get('address') or '').strip()
         plc_tag = (item.get('plc_tag') or item.get('symbol') or '').strip()
@@ -653,12 +745,15 @@ class SignalGraph:
         owners = defaultdict(set)
         for field in fields[:6]:
             for row in getattr(self, field):
-                if row.get('controller'):
-                    owners[source(row)].add(row['controller'])
+                owner = row.get('controller') or row.get('unassigned_program')
+                if owner:
+                    owners[source(row)].add(owner)
         multi = {pair for pair, ids in owners.items() if len(ids) > 1}
         for pair, ids in owners.items():
             if len(ids) == 1 and pair[0] in self.projects:
-                self.projects[pair[0]]['controller'] = next(iter(ids))
+                owner = next(iter(ids))
+                if not owner.startswith('unresolved_'):
+                    self.projects[pair[0]]['controller'] = owner
         for pid, vid in sources:
             if self.projects.get(pid, {}).get('environment') == 'TIA_PORTAL' and not owners[pid, vid]:
                 self.coverage_notes.append(f"{self.projects[pid]['display_name']} · CPU ID — ?")
@@ -674,9 +769,22 @@ class SignalGraph:
                     if token and tia_owners.setdefault((source(row), token), row['member']) != row['member']:
                         multi.add(source(row))
         multi.update(k for k, v in tables.items() if len(v) > 1)
+        # A panel can talk to a different PLC even within its own TIA project.
+        connected = {key[:2] for key in self._connections}
+        panels = defaultdict(set)
+        for pid, vid, panel, _ in self._connections:
+            panels[pid, vid].add(panel)
+        # A missing or unreadable connection XML must not cause a fallback
+        # to an address-only join for an identified panel.
+        for tag in self.hmi_tags:
+            if tag.get('environment') == 'TIA_PORTAL' and tag.get('controller'):
+                connected.add(source(tag))
+                panels[source(tag)].add(tag['controller'])
+        multi.update(connected & plcs)
+        multi.update(pair for pair, ids in panels.items() if len(ids) > 1)
         # A library-wide MCP request must not connect unrelated systems.
         if (len(plcs) <= 1 and len({p for p, _ in sources}) == len(sources) and not multi
-                and not (self._library_wide and len(sources) > 1)):
+                and not ((self._library_wide or connected) and len(sources) > 1)):
             return
 
         def part(pid, vid, table=''):
@@ -684,7 +792,7 @@ class SignalGraph:
             if key not in self._parts:
                 label = self.projects.get(pid, {}).get('display_name') or self.scope_label or 'PDF'
                 if table:
-                    label += ' / ' + table
+                    label += ' / ' + (self._classic_names.get((pid, vid, table)) or table)
                 if sum(p.get('display_name') == label for p in self.projects.values()) > 1:
                     label += ' / ' + pid
                 if sum(p == pid for p, _ in sources) > 1:
@@ -693,6 +801,8 @@ class SignalGraph:
                 g._split_done = True
                 if pid in self.projects:
                     g.projects[pid] = dict(self.projects[pid], version_id=vid)
+                    if (pid, vid) in multi:
+                        g.projects[pid].pop('controller', None)
                 self._parts[key] = g
             return self._parts[key]
 
@@ -702,17 +812,20 @@ class SignalGraph:
                 table = row.get('table', '') if pair in multi and field == 'plc_symbols' else ''
                 if pair in multi and row.get('environment') == 'TIA_PORTAL' and field == 'plc_symbols':
                     table = f"{table} / {row['member']}"
-                if pair in multi and row.get('controller'):
-                    table = row['controller']
+                owner = row.get('controller') or row.get('unassigned_program')
+                if pair in multi and owner:
+                    table = owner
                 g = part(*pair, table)
+                if pair in multi and field in fields[:6] and row.get('controller') and pair[0] in g.projects:
+                    g.projects[pair[0]]['controller'] = row['controller']
                 getattr(g, field).append(row)
                 if field == 'plc_symbols' and '.' in row['name'] and row.get('normalized_addr'):
                     db, member = row['name'].casefold().split('.', 1)
                     g._db_field_to_addr[db, member] = row['normalized_addr']
             getattr(self, field).clear()
-        for pid, vid, num, name in self._db_sources:
-            if (pid, vid) not in multi:
-                g = part(pid, vid)
+        for pid, vid, owner, num, name in self._db_sources:
+            if (pid, vid) not in multi or owner:
+                g = part(pid, vid, owner if (pid, vid) in multi else '')
                 g._db_name_to_num[name.casefold()] = num
                 g._db_num_to_name[num] = name
         for page in self.pdf_pages:
@@ -722,6 +835,49 @@ class SignalGraph:
         self.pdf_pages.clear()
         for g in self._parts.values():
             g.finalize()
+        if not self._library_wide:
+            self._bind_panels()
+
+    def _bind_panels(self):
+        """Only a unique exported endpoint can join projects automatically."""
+        endpoints = defaultdict(set)
+        classic = []
+        for scope, part in self._parts.items():
+            pid, version, _ = json.loads(scope)
+            cpu = part.projects.get(pid, {}).get('controller')
+            if not cpu:
+                continue
+            key = pid, version, cpu
+            for ip, slot in self._cpu_addresses.get(key, ()):
+                endpoints[ip].add((scope, slot))
+            if self._classic_names.get(key) and (part.plc_blocks or part.plc_symbols):
+                classic.append((scope, self._classic_names[key]))
+
+        for part in self._parts.values():
+            for tag in part.hmi_tags:
+                address = tag.get('normalized_addr')
+                connection = tag.get('connection')
+                key = tag['project_pack_id'], tag['version_id'], tag.get('controller'), connection
+                targets = self._connections.get(key)
+                if not address or not targets or len(targets) != 1:
+                    continue
+                ip, rack, slot = next(iter(targets))
+                matches = endpoints.get(ip, set())
+                if len(matches) == 1:
+                    scope, position = next(iter(matches))
+                    if rack == '0' and slot and slot == position:
+                        tag['plc_link'] = dict(scope_key=scope, evidence='ENDPOINT')
+                elif not matches:
+                    # Older Classic snapshots omit network addresses. A CPU model
+                    # and an address are only navigation hints, never identity.
+                    model = re.search(r'(?i)(CPU|IM)[ _-]*(\d{3})(?!\d)', connection)
+                    if not model:
+                        continue
+                    for scope, name in classic:
+                        target = self._parts[scope]
+                        if (re.search(model[1] + r'[ _-]*' + model[2] + r'(?!\d)', name, re.I)
+                                and (address in target._addr_to_blocks or address in target._addr_to_symbols)):
+                            tag.setdefault('plc_candidates', []).append(scope)
 
     def finalize(self) -> 'SignalGraph':
         """Resolve deferred Classic AWL/DB/XREF records and build fast lookup indexes."""
@@ -1188,6 +1344,38 @@ class SignalGraph:
             highlight=highlight,
         )
 
+    def _attach_plc_links(self, result):
+        routes = {}
+        for hop in result['confirmed']:
+            if hop['kind'] != 'HMI_TAG':
+                continue
+            link = hop.get('plc_link')
+            scopes = [link['scope_key']] if link else hop.get('plc_candidates', ())
+            for scope in scopes:
+                target = self._parts[scope]
+                address = hop['address']
+                routes[scope, address] = dict(
+                    scope_key=scope, query=address, label=target.scope_label,
+                    connection=hop['connection'], evidence='ENDPOINT' if link else 'MODEL_AND_ADDRESS')
+        if not routes:
+            return
+        result['plc_routes'] = list(routes.values())
+        if len(routes) != 1 or any(not h.get('plc_link') for h in result['confirmed'] if h['kind'] == 'HMI_TAG'):
+            return
+        scope, address = next(iter(routes))
+        target = self._parts[scope].trace(address)
+        additions = [h for h in target['confirmed'] if h['stage'] in ('LOGIC', 'SYMBOL')]
+        if not additions:
+            return
+        hops = result['confirmed']
+        for hop in additions:
+            hops.append(dict(hop, hop_id=f"{hop['stage']}:{len(hops) + 1}", evidence='ENDPOINT'))
+        hops.sort(key=lambda h: STAGE_ORDER[h['stage']])
+        result['controllers'] = target['controllers']
+        result['summary'].update(confirmed_count=len(hops),
+                                 projects_count=len({h['project_pack_id'] for h in hops if h.get('project_pack_id')}),
+                                 stages_present=sorted({h['stage'] for h in hops}, key=STAGE_ORDER.get))
+
     def trace(self, query: str, *, scope_key: str = '') -> dict[str, Any]:
         """Resolve a query in one namespace or return explicit alternatives."""
         self.finalize()
@@ -1224,7 +1412,9 @@ class SignalGraph:
                                coverage_notes=list(self.coverage_notes))
                     hits.append(res)
             if len(hits) == 1:
-                return hits[0]
+                result = hits[0]
+                self._attach_plc_links(result)
+                return result
             empty = self.trace('')
             empty['resolution'] = 'AMBIGUOUS' if hits else 'NO_DATA'
             empty.update(query=raw_q, candidates=[
@@ -1357,6 +1547,7 @@ class SignalGraph:
             for page in self._addr_to_pdf.get(v, ()):
                 pkey = (page['revision_id'], page['page_index'])
                 confirmed_pdf_keys.add(pkey)
+                literal = page['address_text'].get(v, v)
                 add_hop(confirmed, seen_confirmed, ('PDF', pkey), dict(
                     stage='PDF',
                     kind='PDF_PAGE',
@@ -1370,8 +1561,8 @@ class SignalGraph:
                     access='',
                     confidence='CONFIRMED',
                     match_reason=f'Адрес {v} найден на стр. {page["page_number"]} PDF',
-                    snippet=_short_snippet(page['text'], v),
-                    jump=self._pdf_jump(page, highlight=v),
+                    snippet=_short_snippet(page['text'], literal),
+                    jump=self._pdf_jump(page, highlight=literal),
                 ))
 
         for p_norm in sorted(anchor_params):
@@ -1602,7 +1793,7 @@ class SignalGraph:
             if t_addr and all_addr_variants and not is_addr_match:
                 continue
             is_sym_exact = bool(tag.get('symbol') and tag['symbol'].casefold() in anchor_sym_lows)
-            tkey = (tag['project_pack_id'], tag['name'])
+            tkey = (tag['project_pack_id'], tag['name'], tag.get('connection'), tag.get('controller'))
             anchor_hmi_lows.add(tag['name'].casefold())
             if tag.get('short_name'):
                 anchor_hmi_lows.add(tag['short_name'].casefold())
@@ -1615,6 +1806,9 @@ class SignalGraph:
             add_hop(confirmed, seen_confirmed, ('HMI_TAG', tkey), dict(
                 stage='HMI',
                 kind='HMI_TAG',
+                connection=tag.get('connection', ''),
+                plc_link=tag.get('plc_link'),
+                plc_candidates=tag.get('plc_candidates', []),
                 title=f"Тег HMI · {tag['short_name'] or tag['name']}",
                 subtitle=sub or tag['project_name'],
                 project_pack_id=tag['project_pack_id'],

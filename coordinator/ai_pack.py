@@ -1026,6 +1026,17 @@ def _render_starter_markdown(
     return '\n'.join(lines), has_content
 
 
+def parse_classic_symbol_line(line: str) -> dict[str, str] | None:
+    """Parse a fixed-width STEP 7 ASC record."""
+    if len(line) < 40 or not re.match(r'^\d{3}', line):
+        return None
+    symbol, address = line[4:28].strip(), line[28:40].strip()
+    if not symbol or not address:
+        return None
+    return {'symbol': symbol, 'address': address, 'data_type': line[40:50].strip(),
+            'comment': line[50:].strip()}
+
+
 def parse_classic_symbols_csv(csv_text: str, source_label: str) -> list[dict[str, str]]:
     """Parse STEP 7 Classic `stored_symbols/*/SYMBOLS.csv`."""
     rows: list[dict[str, str]] = []

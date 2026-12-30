@@ -60,4 +60,50 @@ class FrameMotionTests(unittest.TestCase):
             self.assertGreaterEqual(len(frames),low);self.assertLessEqual(len(frames),high)
         ticker.stop()
 
+    def test_page_transition_avoids_graphics_opacity_effect_and_busy_icon_uses_ticker(self):
+        from factory_desktop.ui.ui_kit import BusyIcon
+        with tempfile.TemporaryDirectory() as folder, patch.object(MainWindow, 'save_ui_settings'):
+            w = MainWindow(Path(folder), auto_load=False)
+            self.addCleanup(w.close)
+            w.resize(1024, 700)
+            w.show()
+            w.show_page(3)
+            self.assertIsNone(w.pages.graphicsEffect())
+            w.clear_page_transition()
+            icon = BusyIcon(w)
+            icon.show()
+            self.assertTrue(icon._ticker.isActive())
+            icon.hide()
+            self.assertFalse(icon._ticker.isActive())
+
+    def test_live_export_displays_current_object_and_volume_for_native_reader(self):
+        from coordinator.progress import PHASES, batch_progress
+        self.assertIn('NATIVE_READER_READING', PHASES)
+        self.assertIn('NATIVE_READER_WRITING', PHASES)
+        with tempfile.TemporaryDirectory() as folder, patch.object(MainWindow, 'save_ui_settings'):
+            w = MainWindow(Path(folder), auto_load=False)
+            self.addCleanup(w.close)
+            w.set_animations(False)
+            w.show_page(3)
+            rows = [dict(
+                job_id='nr-1', name='DemoClassic', state='RUNNING', execution_kind='NATIVE',
+                source_format='STEP7_CLASSIC', classic_engine='native_reader', position=1, entry_id='nr-1',
+                pending_resume=False, source_path='C:/Synthetic/DemoClassic.s7p',
+                details=dict(
+                    phase='NATIVE_READER_WRITING', classic_native_job_path='work/classic/native_r1234567890ab',
+                    current_program='CPU315', current_object='FC10',
+                    processed=30, total=100, remaining=70, exported=30, errors=0, progress_unit='блоков',
+                ),
+            )]
+            snap = dict(rows=rows, control=dict(mode='running', current_job_id='nr-1', started_utc=None, finished_utc=None, error=None))
+            prog = batch_progress(rows)
+            prog.update(operator=snap, managed=True, name='Очередь выгрузки', rows=rows)
+            w.apply_operator_progress((snap, prog, []))
+            self.assertIn('FC10', w.current_object.text())
+            self.assertIn('30 из 100 блоков (30%)', w.progress_details.text())
+            self.assertIn('30 / 100 блоков (30%)', w.worker_status_label.text())
+            self.assertIn('FC10', w.worker_status_label.text())
+            self.assertEqual(w.progress_bar.maximum(), 100)
+            self.assertEqual(w.progress_bar.value(), 30)
+
 if __name__=='__main__':unittest.main()

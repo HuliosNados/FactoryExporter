@@ -60,7 +60,9 @@ class PortableGuiTests(unittest.TestCase):
         self.assertEqual(self.w.project_proxy.rowCount(), 1)
 
     def test_reopen_uses_full_saved_com_snapshot_without_launching_com(self):
+        from coordinator.settings import set_classic_engine
         from factory_desktop.services.classic_catalog import load_catalog, saved_catalog
+        set_classic_engine(self.ws, 'com_legacy')
         rows = [
             {'Index': 1, 'Name': 'plc', 'LogPath': str(self.sources/'PLC/plc.s7p')},
             {'Index': 2, 'Name': 'Outside', 'LogPath': str(self.root/'outside.s7p')},

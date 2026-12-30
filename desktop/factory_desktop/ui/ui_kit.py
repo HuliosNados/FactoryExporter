@@ -250,25 +250,28 @@ class KitIcon(QWidget):
 
 
 class BusyIcon(QWidget):
-    """Animated activity glyph, not a measurement of worker progress."""
+    """Animated activity glyph driven by FrameTicker for smooth motion."""
     def __init__(self, parent=None, *, size=40):
         super().__init__(parent);self.setObjectName('kitIcon');self.setFixedSize(size,size)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._angle=0;self._timer=QTimer(self);self._timer.setInterval(40)
-        self._timer.timeout.connect(self._advance)
-    def _advance(self):
-        self._angle=(self._angle+16)%360;self.update()
+        from .frame_motion import FrameTicker
+        self._angle=0.0;self._started=time.monotonic()
+        self._ticker=FrameTicker(self);self._ticker.frame.connect(self._advance)
+    def _advance(self, now=None):
+        stamp=time.monotonic() if now is None else now
+        self._angle=((stamp - self._started)*300.0)%360.0;self.update()
     def showEvent(self,event):
         super().showEvent(event)
         from .motion import motion_enabled
-        if motion_enabled():self._timer.start()
+        if motion_enabled():
+            self._started=time.monotonic();self._ticker.start()
     def hideEvent(self,event):
-        self._timer.stop();super().hideEvent(event)
+        self._ticker.stop();super().hideEvent(event)
     def paintEvent(self,event):
         c=palette(getattr(self.window(),'theme','dark'));p=QPainter(self);p.setRenderHint(QPainter.RenderHint.Antialiasing);p.scale(self.width()/40,self.height()/40)
         p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor(c['kit_icon_bg']));p.drawRoundedRect(QRectF(0,0,40,40),RADIUS_CARD,RADIUS_CARD)
         p.setBrush(Qt.BrushStyle.NoBrush);p.setPen(QPen(QColor(c['kit_track']),2.4));p.drawEllipse(QRectF(9,9,22,22))
-        pen=QPen(QColor(c['kit_icon']),2.5);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.drawArc(QRectF(9,9,22,22),-self._angle*16,250*16)
+        pen=QPen(QColor(c['kit_icon']),2.5);pen.setCapStyle(Qt.PenCapStyle.RoundCap);p.setPen(pen);p.drawArc(QRectF(9,9,22,22),int(-self._angle*16),250*16)
 
 class LoadingIndicator(QFrame):
     """Reusable pending-operation notice. The caller owns the worker lifecycle."""

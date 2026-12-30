@@ -10,7 +10,7 @@
 
 **[🇬🇧 English (README.md)](README.md)** | **🇷🇺 Русский**
 
-[![Версия](https://img.shields.io/badge/версия-v0.6.3-007f73?style=flat-square)](docs/STATUS.md)
+[![Версия](https://img.shields.io/badge/версия-v0.6.4-007f73?style=flat-square)](docs/STATUS.md)
 [![Языки](https://img.shields.io/badge/языки%20UI-RU%20%7C%20EN%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#языки-интерфейса)
 [![Платформа](https://img.shields.io/badge/платформа-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#быстрый-старт)
 [![Лицензия: MIT](https://img.shields.io/badge/лицензия-MIT-007f73?style=flat-square)](LICENSE)
@@ -107,7 +107,7 @@
 ## Быстрый старт
 
 ### Вариант 1: Готовая сборка Portable ZIP (без установки Python)
-1. Скачайте `FactoryExporter-v0.6.3-win64-portable.zip` (или актуальную портативную сборку) со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Скачайте `FactoryExporter-v0.6.4-win64-portable.zip` (или актуальную портативную сборку) со страницы [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Распакуйте в любую папку с правами записи (например, `D:\Tools\FactoryExporter`).
 3. Запустите `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 

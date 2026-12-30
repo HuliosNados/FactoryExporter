@@ -260,8 +260,11 @@ class TiaV17Adapter:
         validate_source_workspace(self.workspace,path)
         if doc['identity'].get('scope')!='PROJECT_ONLY':
             reviewed_source(self.workspace,path,source['descriptor_id'],identity_key(doc))
-        if digest(path) != source['expected_sha256']:
-            raise ValueError('TIA_V17_SOURCE_CHANGED_REFRESH')
+        from ..settings import effective_settings_for_source
+        eff = effective_settings_for_source(self.workspace, str(path))
+        if eff.verification_policy.get('source_freshness_check', 'strict') != 'skip':
+            if digest(path) != source['expected_sha256']:
+                raise ValueError('TIA_V17_SOURCE_CHANGED_REFRESH')
         return path
 
     def preflight(self, request):
@@ -306,8 +309,8 @@ class TiaV17Adapter:
         (worker, worker_sha), api = load_environment(self.workspace, direct=True, generation=generation)
         core, guard, auditor, inspector, review = helpers()
         from resource_guard import admission, system_memory
-        from ..settings import load_settings
-        ws_settings = load_settings(self.workspace)
+        from ..settings import effective_settings_for_source
+        ws_settings = effective_settings_for_source(self.workspace, str(source))
         options = ws_settings.resource_limits
         limits = native_limits(system_memory()['total_bytes'], supplementary=topic is not None, overrides=options)
         if ws_settings.allow_low_memory:
@@ -342,7 +345,8 @@ class TiaV17Adapter:
                  current_program=TOPIC_NAMES.get(topic, ''), current_object='')
             atomic_json(job / 'OS_BEFORE.json', before_os)
             before = direct_source_manifest(source)
-            if not direct_source_matches(before, source_doc['container_manifest_sha256']):
+            if (ws_settings.verification_policy.get('source_freshness_check', 'strict') != 'skip'
+                    and not direct_source_matches(before, source_doc['container_manifest_sha256'])):
                 raise ValueError('TIA_V17_CONTAINER_CHANGED_REFRESH')
             atomic_json(job / 'SOURCE_BEFORE.json', before)
             if stop_requested():

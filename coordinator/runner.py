@@ -101,13 +101,22 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 atomic_json(path,receipt,immutable=True)
                 ref={'path':relative_posix(path,store.workspace),'sha256':digest(path)}
                 state='PARTIAL' if result['remaining'] or result.get('coverage_incomplete') else 'SUCCEEDED'
-                from .settings import load_settings
-                settings=load_settings(store.workspace)
+                from .settings import effective_settings_for_source
+                settings=effective_settings_for_source(store.workspace, request['source'].get('path'))
+                v_policy = settings.verification_policy
+                defer_sha = v_policy.get('delivery_sha_recheck') == 'deferred'
+                verification_summary = {
+                    'source_protection': 'ENFORCED',
+                    'completeness_check': v_policy.get('completeness_check', 'strict'),
+                    'sha_recheck_status': 'DEFERRED' if (defer_sha and request.get('delivery') and not direct_legacy) else 'VERIFIED',
+                    'source_freshness_checked': v_policy.get('source_freshness_check', 'strict') != 'skip',
+                }
                 work_done=result.get('processed',len(result.get('verified_objects',result['files'])))
                 store.transition(identifier,state,sealed=True,cleanup_proven=True,receipt=ref,native_verified=receipt['native_verified'],
                     phase=state,completed=work_done,processed=work_done,remaining=result['remaining'],error=None,
                     outcome=result.get('outcome'),source_mode=result.get('source_mode'),classified=result.get('classified'),
                     limit_reason=result.get('limit_reason'),
+                    verification_summary=verification_summary,
                     backup_status='PENDING' if settings.backup_destination else 'NOT_CONFIGURED',
                     delivery_status='PENDING' if request.get('delivery') and not direct_legacy else None,
                     backup_for_receipt_sha256=ref['sha256'],backup_receipt=None,backup_error=None)
@@ -118,8 +127,14 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                     try:
                         from .delivery import publish_verified_output
                         store.progress(identifier,delivery_status='PENDING',delivery_for_receipt_sha256=ref['sha256'])
-                        delivery=publish_verified_output(receipt,request['delivery']['destination'],workspace=store.workspace)
-                        store.progress(identifier,delivery_status='VERIFIED',delivery=delivery,delivery_error=None)
+                        delivery=publish_verified_output(
+                            receipt,
+                            request['delivery']['destination'],
+                            workspace=store.workspace,
+                            defer_sha_recheck=defer_sha,
+                        )
+                        d_status = 'SAVED_SHA_DEFERRED' if delivery.get('sha_recheck_deferred') else 'VERIFIED'
+                        store.progress(identifier,delivery_status=d_status,delivery=delivery,delivery_error=None)
                     except Exception as delivery_error:
                         store.progress(identifier,delivery_status='FAILED',delivery_error=str(delivery_error)[:512])
                 if settings.backup_destination and direct_legacy:

@@ -94,14 +94,14 @@ STATES = {
 
 
 def explain_job(status):
-    """Provide a compact explanation using the same STARTER guidance as the diagnostic dialog."""
+    """Provide a compact explanation for the queue."""
     details = status.get('details', {})
     reasons = [details.get('error') or '', details.get('limit_reason') or '',
                *((details.get('admission') or {}).get('reasons') or [])]
     for reason in reasons:
-        if 'STARTER_' in reason or 'WINCCFLEX_' in reason:
+        if any(prefix in reason for prefix in ('STARTER_', 'WINCCFLEX_', 'CLASSIC_NATIVE_')):
             rule, _ = _classify(reason)
-            if rule and rule.category.startswith(('starter_','winccflex_')):
+            if rule and rule.category.startswith(('starter_', 'winccflex_', 'classic_reader_')):
                 return rule.summary, ' '.join(rule.steps)
     if status.get('state') == 'PARTIAL' and any('TOTAL_TIMEOUT' in reason for reason in reasons):
         return ('Достигнут общий лимит времени. Уже проверенные файлы сохранены; полнота выгрузки не подтверждена.',
@@ -174,6 +174,20 @@ class _Guidance:
 
 # Specific conditions precede generic wrappers such as a supervisor failure or timeout.
 _GUIDANCE = (
+    _Guidance('classic_reader_source', 'CLASSIC_NATIVE_SOURCE_REQUIRED CLASSIC_NATIVE_CONTAINER_MISSING', '',
+              'NativeReader не нашёл проект .s7p или его папку ombstx.',
+              ('Добавьте источник с полной папкой проекта и поставьте его в очередь заново.',),
+              'ADMISSION'),
+    _Guidance('classic_reader_inventory', 'CLASSIC_NATIVE_NO_OFFLINE_FOLDERS', '',
+              'NativeReader не нашёл папок блоков с обеими таблицами BAUSTEIN.DBF и SUBBLK.DBF.',
+              ('Проверьте, что сохранена полная папка проекта с ombstx/offline.',
+               'Если в полной копии блоки открываются в STEP 7, попробуйте выгрузку через SIMATIC Manager (COM).'),
+              'NATIVE_READER_READING'),
+    _Guidance('classic_reader_blocks', 'CLASSIC_NATIVE_FOLDER_READ_FAILED', '',
+              'NativeReader не смог прочитать данные одной из папок блоков.',
+              ('Номер папки и код сбоя есть в технических подробностях.',
+               'Сверьте папку с полной копией проекта. Если блоки открываются в STEP 7, попробуйте SIMATIC Manager (COM).'),
+              'NATIVE_READER_READING', needs_archive=True),
     _Guidance('winccflex_partial','WINCCFLEX_PARTIAL','',
               'Разбор WinCC flexible неполный. Проверенные файлы сохранены.',
               ('Проверьте parse_errors в WINCCFLEX_EXPORT_STATUS.json и ссылки на тексты, теги и BLOB.',),'WINCCFLEX_PARSING'),
@@ -455,6 +469,9 @@ _STAGES = {
     'DISPOSE': 'Завершение сеанса Siemens', 'CLEANUP': 'Завершение процессов Siemens',
     'ADMISSION': 'Проверка условий запуска', 'QUEUE': 'Работа с очередью',
     'PHASE1': 'Быстрая выгрузка STEP 7', 'PHASE2': 'Довыгрузка STEP 7',
+    'NATIVE_READER_STARTING': 'Подготовка NativeReader',
+    'NATIVE_READER_READING': 'Чтение проекта NativeReader',
+    'NATIVE_READER_WRITING': 'Запись RAW NativeReader',
     'WINCCFLEX_SOURCE':'Проверка панелей',
     'WINCCFLEX_COPY':'Копирование активных файлов',
     'WINCCFLEX_SQL_ATTACH':'Подключение копии к SQL Server',

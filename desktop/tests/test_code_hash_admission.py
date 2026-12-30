@@ -54,7 +54,7 @@ class CodeHashAdmissionTests(unittest.TestCase):
             canary = dict(path='checks/canary.json', sha256=digest(proof))
             base['native_canary'] = canary
             legacy['native_canary'] = canary
-        atomic_json(workspace / 'config/settings.json', dict(schema='factory-settings-v1', classic_enabled=True))
+        atomic_json(workspace / 'config/settings.json', dict(schema='factory-settings-v1', classic_enabled=True, classic_engine='com_legacy'))
         atomic_json(workspace / 'config/classic/readiness.json', base)
         atomic_json(workspace / 'config/classic/legacy_readiness.json', legacy)
         source = workspace / 'source/project.s7p'

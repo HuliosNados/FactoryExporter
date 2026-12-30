@@ -40,9 +40,9 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Industrial Automation & PLC Engineering",
       "operatingSystem": "Windows 10, Windows 11 (x64)",
-      "softwareVersion": "0.6.3",
+      "softwareVersion": "0.6.4",
       "datePublished": "2026-12-26",
-      "dateModified": "2026-12-28",
+      "dateModified": "2026-12-30",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "inLanguage": [
@@ -179,9 +179,9 @@
             </div>
             <div class="meta">
               <span><svg class="icon" aria-hidden="true"><use href="#windows"></use></svg>Windows</span>
-              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">v0.6.3 · GitHub</a></span>
+              <span><a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.4" target="_blank" rel="noopener">v0.6.4 · GitHub</a></span>
               <span>RU · EN · DE · 中文 · ES</span>
-              <time datetime="2026-12-28">December 28, 2026</time>
+              <time datetime="2026-12-30">December 30, 2026</time>
             </div>
           </div>
           <figure class="hero-art">
@@ -812,15 +812,37 @@ p1082,0,1500,rpm</pre>
               <p class="answer">In TIA Compact mode, redundant per-tag exports are skipped when their parent TagTable succeeds alongside raster graphics and cycles — cutting real V15.1 HMI export time from 15 min to 2m 43s (−93% files, 100% identical engineering XMLs &amp; tags). Also adds syntax-highlighted HMI VBScript &amp; TextLists, profile-aware <code>Full ↔ Compact</code> diffing, same-environment Project Pack merging, and a configurable low-RAM policy. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.1" target="_blank" rel="noopener">Download v0.6.1 on GitHub</a>.</p>
             </details>
           </li>
-          <li class="milestone today" data-stage="done" id="current">
+          <li class="milestone" data-stage="done">
             <details>
               <summary>
-                <span class="date">Dec 28, 2026 <b>Current release</b></span>
+                <span class="date">Dec 28, 2026</span>
                 <span>v0.6.2 — Cross-System Signal Trace (RAW + PDF + MCP)</span>
                 <span class="summary">Trace signals end-to-end across PDF schematics, hardware, PLC logic, HMI screens/tags, and SINAMICS drives with scoped sources, RAW version picker, coverage diagnostics, PDF hit highlighting, and MCP trace_signal.</span>
                 <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
               </summary>
               <p class="answer">Adds the <b>Signal Trace</b> tab inside System Pack (plus direct entry from Project Pack and RAW preview). Query an address (<code>I0.0</code>/<code>E0.0</code>, <code>DB120.DBX1.0</code>), symbol, HMI tag, or drive parameter (<code>p840</code>) to inspect verified links vs. name-only matches across PDF / HW / PLC / HMI / Drive, jump straight to highlighted source lines or PDF pages, switch RAW snapshots per map without modifying primary library versions, and call <code>trace_signal</code> from MCP clients. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.2" target="_blank" rel="noopener">View v0.6.2 on GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone" data-stage="done">
+            <details>
+              <summary>
+                <span class="date">Dec 28, 2026</span>
+                <span>v0.6.3 — NativeReader Classic v1 (STEP 7 Classic without SIMATIC Manager)</span>
+                <span class="summary">Offline read-only export of STEP 7 Classic .s7p projects without SIMATIC Manager, preserving STL/LAD/FBD, dependencies, and DB values, with optional COM engine fallback in Settings.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">NativeReader is enabled by default and extracts <code>.s7p</code> containers directly with zero COM, Siemens session wait, or external RAM gates. Exports register seamlessly into existing Project Packs with full SHA-256 verification. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.3" target="_blank" rel="noopener">View v0.6.3 on GitHub</a>.</p>
+            </details>
+          </li>
+          <li class="milestone today" data-stage="done" id="current">
+            <details>
+              <summary>
+                <span class="date">Dec 30, 2026 <b>Current release</b></span>
+                <span>v0.6.4 — Export resilience, live progress &amp; smooth UI</span>
+                <span class="summary">Contextual quick-fix actions, per-project timeouts &amp; verification policies, live current-object &amp; volume export progress, smooth 60 FPS laptop animations, TIA HMI-to-PLC tracing, and Classic diagnostics.</span>
+                <svg class="icon plus" aria-hidden="true"><use href="#plus"></use></svg>
+              </summary>
+              <p class="answer">Job details now offer one-click remediation (timeout ×2, custom scratch folder, Classic engine or TIA profile switch, deferred SHA-256 verification) and per-project overrides, while Settings exposes global timeouts, <code>scratch_directory</code>, and verification policies with original read-only protection always enforced. Queue cards and the status bar stream the active object and <code>X / Y (%)</code> progress, theme/page/queue animations run smoothly on constrained laptops, and Signal Trace links TIA HMI tags to matching PLCs. <a href="https://github.com/HuliosNados/FactoryExporter/releases/tag/v0.6.4" target="_blank" rel="noopener">View v0.6.4 on GitHub</a>.</p>
             </details>
           </li>
         </ol>
@@ -829,7 +851,7 @@ p1082,0,1500,rpm</pre>
             <h3 id="plans-title">Development roadmap</h3>
             <span class="proposed">Proposed</span>
           </div>
-          <p class="plans-note">Three proposals for upcoming releases. Priority and scope are open for discussion on GitHub.</p>
+          <p class="plans-note">Two proposals for upcoming releases. Priority and scope are open for discussion on GitHub.</p>
           <div class="directions">
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"></use></svg>
@@ -842,12 +864,6 @@ p1082,0,1500,rpm</pre>
               <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
               <b>PLC backup archive</b>
               <span>Manage controller backups with version history, pinning, and retention policies.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-reliability" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#settings"></use></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
-              <b>Export resilience</b>
-              <span>Surface actionable fixes for common adapter failures right inside the Export Queue.</span>
             </button>
           </div>
         </section>
@@ -888,7 +904,7 @@ p1082,0,1500,rpm</pre>
   <footer>
     <div class="wrap bottom">
       <a class="brand" href="#overview"><svg aria-hidden="true"><use href="#brand"></use></svg>Factory Exporter</a>
-      <p>Windows · v0.6.3 · RU / EN / DE / 中文 / ES · December 28, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
+      <p>Windows · v0.6.4 · RU / EN / DE / 中文 / ES · December 30, 2026 · <a href="https://github.com/HuliosNados/FactoryExporter" target="_blank" rel="noopener">GitHub</a></p>
       <a class="up" href="#overview"><span>Back to top</span> <svg class="icon" aria-hidden="true"><use href="#down"></use></svg></a>
     </div>
   </footer>
@@ -906,9 +922,9 @@ p1082,0,1500,rpm</pre>
   <template id="plan-wincc">Proposed · SCADA</template>
   <template id="plan-backup">Proposed · Archive</template>
   <template id="plan-tia">Proposed · TIA Portal</template>
-  <template id="plan-reliability">Proposed · Export Queue</template>
+  <template id="plan-reliability">Shipped in v0.6.4 · Export Queue</template>
   <template id="plan-signal">Shipped in v0.6.2 · Engineering Library</template>
-  <template id="latest">December 28, 2026 · v0.6.3 · Export STEP 7 Classic .s7p projects offline with NativeReader, without SIMATIC Manager.</template>
+  <template id="latest">December 30, 2026 · v0.6.4 · Export resilience (quick-fix actions, per-project timeouts &amp; verification policies), live object/volume progress, smooth 60 FPS animations, and TIA HMI-to-PLC tracing.</template>
   <script src="presentation.js"></script>
 
 </body></html>

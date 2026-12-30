@@ -370,7 +370,8 @@ class ProjectsInspectorTests(unittest.TestCase):
     def test_classic_mode_keeps_action_positions(self):
         w = self.window
         self.load([
-            dict(id='classic', family='CLASSIC', path='C:/Fixture/PLC.s7p', ready=True),
+            dict(id='classic', family='CLASSIC', path='C:/Fixture/PLC.s7p', ready=True,
+                 metadata={'classic_route': 'LEGACY_ORIGINAL'}),
             dict(id='tia', family='TIA', path='C:/Fixture/PLC.ap17', ready=True),
         ])
         self.assertTrue(w.classic_mode.isVisible())

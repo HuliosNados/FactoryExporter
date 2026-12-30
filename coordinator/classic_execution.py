@@ -44,7 +44,7 @@ def classic_processes(snapshot):
     return {'processes':rows}
 
 
-def run_hidden(exe,args,cwd,workspace,emit,stop_requested,progress=None,timeout=1800,native=True,*,operation='export'):
+def run_hidden(exe,args,cwd,workspace,emit,stop_requested,progress=None,timeout=1800,native=True,*,operation='export',source_path=None):
     """Run an owned job with an operation-specific cap and a 512 MiB OS reserve.
 
     Catalogue enumeration has a bounded 8 MiB JSON result and uses a 256 MiB
@@ -56,8 +56,8 @@ def run_hidden(exe,args,cwd,workspace,emit,stop_requested,progress=None,timeout=
     from .native_execution import helpers
     core,winjob,_,inspector,_=helpers()
     from resource_guard import system_memory
-    from .settings import load_settings
-    ws_settings=load_settings(workspace)
+    from .settings import effective_settings_for_source
+    ws_settings=effective_settings_for_source(workspace, source_path)
     options=ws_settings.resource_limits
     allow_low=ws_settings.allow_low_memory
     memory=system_memory()

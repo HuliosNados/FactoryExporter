@@ -10,7 +10,7 @@ Export **STEP 7 Classic**, **TIA Portal**, **Siemens STARTER (SINAMICS)**, and *
 
 **🇬🇧 English** | **[🇷🇺 Русский (README_RU.md)](README_RU.md)**
 
-[![Version](https://img.shields.io/badge/version-v0.6.3-007f73?style=flat-square)](docs/STATUS.md)
+[![Version](https://img.shields.io/badge/version-v0.6.4-007f73?style=flat-square)](docs/STATUS.md)
 [![Languages](https://img.shields.io/badge/UI%20languages-EN%20%7C%20RU%20%7C%20DE%20%7C%20中文%20%7C%20ES-0b5a8a?style=flat-square)](#interface-languages)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-172c3c?style=flat-square)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-007f73?style=flat-square)](LICENSE)
@@ -107,7 +107,7 @@ Translations live in plain UTF-8 JSON catalogs under [`desktop/factory_desktop/l
 ## Quick Start
 
 ### Option 1: Portable Windows Build (No Python Required)
-1. Download `FactoryExporter-v0.6.3-win64-portable.zip` (or the latest portable build) from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
+1. Download `FactoryExporter-v0.6.4-win64-portable.zip` (or the latest portable build) from [**GitHub Releases**](https://github.com/HuliosNados/FactoryExporter/releases).
 2. Extract to any writable folder (e.g. `D:\Tools\FactoryExporter`).
 3. Run `FactoryExporterNext\desktop\FactoryExporterDesktop\FactoryExporterDesktop.exe`.
 

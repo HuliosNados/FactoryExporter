@@ -76,11 +76,12 @@ def counts_from_status(status, summary=None):
     normalized = {**status, 'job_id': status.get('job_id', ''), 'details': details}
     progress = project_progress(normalized)
     unit = progress['unit'] if isinstance(progress['unit'], str) and progress['unit'] else 'объектов'
-    classic = bool(details.get('classic_legacy_job_path') or details.get('classic_job_path')
+    classic_native = bool(details.get('classic_native_job_path') or status.get('classic_engine') == 'native_reader')
+    classic = bool(not classic_native and (details.get('classic_legacy_job_path') or details.get('classic_job_path')
                    or status.get('source_format') == 'STEP7_CLASSIC'
-                   or 'STEP7' in unit or unit == 'блоков довыгрузки')
-    starter = bool(details.get('starter_job_path') or status.get('source_format') == 'STARTER'
-                   or unit == 'приводов')
+                   or 'STEP7' in unit or unit == 'блоков довыгрузки'))
+    starter = bool(details.get('starter_job_path') or details.get('starter_run_path')
+                   or status.get('source_format') == 'STARTER' or unit == 'приводов')
     tia = bool(not starter and (details.get('tia_native_run') or details.get('native_job_path')
                or status.get('source_format') == 'TIA_PORTAL' or 'TIA' in unit))
     total = progress['total']
@@ -90,15 +91,25 @@ def counts_from_status(status, summary=None):
     if details.get('winccflex_counts') or status.get('source_format')=='WINCC_FLEXIBLE':
         if isinstance(details.get('remaining'),list):
             remaining = len(details['remaining'])
+        elif remaining is None and total is not None and progress['processed'] is not None:
+            remaining = max(0, total - progress['processed'])
         return dict(total=total,success=success,errors=errors,skipped=None,remaining=remaining,
                     unit='панелей',protected_excluded=None,**(details.get('winccflex_counts') or {}))
     if classic:
         total, unit = None, 'блоков'
+    elif classic_native:
+        if unit == 'объектов':
+            unit = 'блоков'
+        if remaining is None and total is not None and progress['processed'] is not None:
+            remaining = max(0, total - progress['processed'])
     elif starter:
-        unit = 'приводов'
+        if unit == 'объектов':
+            unit = 'приводов'
         raw_rem = details.get('remaining')
         if isinstance(raw_rem, list):
             remaining = len(raw_rem)
+        elif remaining is None and total is not None and progress['processed'] is not None:
+            remaining = max(0, total - progress['processed'])
         if status.get('state') == 'SUCCEEDED' and progress['processed'] is not None:
             if total is None:
                 total = progress['processed']
@@ -111,6 +122,8 @@ def counts_from_status(status, summary=None):
         if unit not in ('объекты TIA', 'объектов TIA'):
             total = None
         unit = 'объектов TIA'
+    elif remaining is None and total is not None and progress['processed'] is not None:
+        remaining = max(0, total - progress['processed'])
     return dict(total=total, success=success, errors=errors,
                 skipped=None, remaining=remaining, unit=unit,
                 protected_excluded=progress['protected'])

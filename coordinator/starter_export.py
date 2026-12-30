@@ -1048,7 +1048,7 @@ def _copy_container_isolated(before_manifest, copy_root, emit, stop_requested, d
         if directory and directory != '.':
             within(copy_root, directory).mkdir(parents=True, exist_ok=True)
     total = len(files)
-    emit(phase='STARTER_COPY', processed=0, total=total, progress_unit='файлов проекта')
+    emit(phase='STARTER_COPY', current_object='', processed=0, total=total, remaining=total, progress_unit='файлов проекта')
     src_root = Path(before_manifest['root'])
     for idx, row in enumerate(files, 1):
         if stop_requested():
@@ -1056,8 +1056,15 @@ def _copy_container_isolated(before_manifest, copy_root, emit, stop_requested, d
         src = within(src_root, row['relative_path'])
         dst = within(copy_root, row['relative_path'])
         copy_verified(src, dst, row['sha256'], row['size_bytes'])
-        if idx % 50 == 0 or idx == total:
-            emit(phase='STARTER_COPY', processed=idx, total=total, progress_unit='файлов проекта')
+        if idx == 1 or idx % 25 == 0 or idx == total:
+            emit(
+                phase='STARTER_COPY',
+                current_object=Path(row['relative_path']).name,
+                processed=idx,
+                total=total,
+                remaining=max(0, total - idx),
+                progress_unit='файлов проекта',
+            )
 
 
 def starter_run_relative(job_id):
@@ -1242,11 +1249,16 @@ def _run_starter_worker(exe, args, cwd, workspace, emit, stop_requested, progres
                         prog = read_json(progress_path, 256 * 1024)
                         if prog != last_progress:
                             last_progress = prog
+                            prog_done = prog.get('processed')
+                            prog_total = prog.get('total') or None
+                            prog_rem = (max(0, prog_total - prog_done)
+                                        if type(prog_total) is int and prog_total > 0 and type(prog_done) is int else None)
                             emit(
                                 phase=prog.get('phase') or 'STARTER_XML_EXPORT',
                                 current_object=prog.get('current_object') or '',
-                                processed=prog.get('processed'),
-                                total=prog.get('total') or None,
+                                processed=prog_done,
+                                total=prog_total,
+                                remaining=prog_rem,
                                 progress_unit='приводов',
                             )
                     except (OSError, ValueError):
@@ -1337,14 +1349,18 @@ def execute_starter(workspace, request, emit, stop_requested, *, package_root=No
     profile = validate_starter_environment(ws, package_root=pkg)
     reg = profile['registration']
 
+    from .settings import effective_settings_for_source
+    settings = effective_settings_for_source(ws, source['path'])
+    check_freshness = settings.verification_policy.get('source_freshness_check', 'strict') != 'skip'
+
     emit(phase='STARTER_SOURCE', processed=None, total=None, progress_unit='приводов')
     src_s7p = no_links(Path(source['path']))
     if src_s7p.suffix.lower() != '.s7p' or not src_s7p.is_file():
         raise ValueError('STARTER_S7P_REQUIRED')
-    if digest(src_s7p) != source['expected_sha256']:
+    if check_freshness and digest(src_s7p) != source['expected_sha256']:
         raise ValueError('STARTER_SOURCE_CHANGED')
     before_manifest, before_pin = starter_container_manifest(src_s7p)
-    if before_pin != source['container_manifest_sha256']:
+    if check_freshness and before_pin != source['container_manifest_sha256']:
         raise ValueError('STARTER_CONTAINER_CHANGED')
 
     job_id = uid(request['request_id'])
@@ -1360,7 +1376,6 @@ def execute_starter(workspace, request, emit, stop_requested, *, package_root=No
     stop_file = work_root / 'stop.flag'
     output_dir = within(ws, 'state/jobs/starter/' + job_id)
 
-    settings = load_settings(ws)
     disk_reserve = settings.resource_limits.get('disk_reserve_bytes', 256 * 1024**2)
     timeout = int(settings.resource_limits.get('starter_timeout_seconds', 900))
     script = pkg / 'native/starter/ExportStarterProject.ps1'

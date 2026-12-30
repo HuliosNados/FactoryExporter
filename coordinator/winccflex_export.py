@@ -167,7 +167,9 @@ def execute_winccflex(workspace, request, emit, stop_requested, *, package_root=
     validate_source_workspace(ws,path)
     validate_destination(request['delivery']['destination'],ws,path)
     profile = validate_winccflex_environment(ws,package_root=pkg)
-    settings = load_settings(ws)
+    from .settings import effective_settings_for_source
+    settings = effective_settings_for_source(ws, path)
+    check_freshness = settings.verification_policy.get('source_freshness_check', 'strict') != 'skip'
     emit(phase='WINCCFLEX_SOURCE',progress_unit='панелей')
     panels, errors = inventory(path)
     if issue := compatibility_issue(panels,profile['major']):
@@ -178,8 +180,12 @@ def execute_winccflex(workspace, request, emit, stop_requested, *, package_root=
         p['sha256'] = digest(p['path'])
         p['log_sha256'] = digest(p['log_path']) if p['log_path'] else None
         size += sum(Path(name).stat().st_size for name in (p['path'],p['log_path']) if name)
-    if manifest(path,panels) != pin or digest(path) != source['expected_sha256']:
+    actual_pin = manifest(path,panels)
+    actual_sha = digest(path)
+    if check_freshness and (actual_pin != pin or actual_sha != source['expected_sha256']):
         raise RuntimeError('WINCCFLEX_SOURCE_CHANGED')
+    pin = actual_pin
+    before_sha = actual_sha
     if shutil.disk_usage(ws).free < size*2+settings.resource_limits.get('disk_reserve_bytes',256*1024**2):
         raise RuntimeError('WINCCFLEX_DISK_RESERVE')
     work = within(ws,'work/winccflex/'+job)
@@ -193,7 +199,7 @@ def execute_winccflex(workspace, request, emit, stop_requested, *, package_root=
         atomic_json(work/'spec.json',dict(job_id=job,panels=panels,instance=profile['instance'],version=profile['version']))
         if stop_requested():
             raise StopRequested('WINCCFLEX_STOP')
-        emit(winccflex_sql_instance=profile['instance'],total=len(panels))
+        emit(winccflex_sql_instance=profile['instance'], processed=0, total=len(panels), remaining=len(panels), progress_unit='панелей')
 
         def worker_progress(**details):
             nonlocal cleanup
@@ -208,7 +214,7 @@ def execute_winccflex(workspace, request, emit, stop_requested, *, package_root=
         finally:
             # Even a failed attach, cancelled job or killed worker requires a post hash.
             current, _ = inventory(path)
-            if manifest(path,current) != pin or digest(path) != source['expected_sha256']:
+            if manifest(path,current) != pin or digest(path) != before_sha:
                 raise RuntimeError('WINCCFLEX_SOURCE_CHANGED_DURING_EXPORT')
             emit(source_unchanged=True)
         if not cleanup:
@@ -222,7 +228,7 @@ def execute_winccflex(workspace, request, emit, stop_requested, *, package_root=
         for i,p in enumerate(panels):
             if stop_requested():
                 raise StopRequested('WINCCFLEX_STOP')
-            emit(phase='WINCCFLEX_PARSING',processed=i,current_object=p['slug'])
+            emit(phase='WINCCFLEX_PARSING',processed=i,total=len(panels),remaining=len(panels)-i,current_object=p['slug'],progress_unit='панелей')
             state = status['panels'][i] if i < len(status['panels']) else {}
             if not state.get('ok') or state.get('slug') != p['slug']:
                 errors.append(dict(panel=p['slug'],stage='SQL',message=state.get('error','missing_panel')))

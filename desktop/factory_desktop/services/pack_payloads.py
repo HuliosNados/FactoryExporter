@@ -319,7 +319,9 @@ def index_objects(catalog,selections,workspace):
             from factory_desktop.workers.cancellation import check_cancelled
             check_cancelled()
             if (ref['relative_path']=='RECEIPT.json'
-                    or Path(ref['relative_path']).suffix.lower() not in suffixes
+                    or (Path(ref['relative_path']).suffix.lower() not in suffixes
+                        and not (project_env == 'STEP7_CLASSIC'
+                                 and Path(ref['relative_path']).name.upper() == 'SYMBOL_TABLE.ASC'))
                     or _is_tia_telemetry_member(project_env, ref)):
                 _verify_unindexed(ref);continue
             data=tables.get(ref['relative_path'])

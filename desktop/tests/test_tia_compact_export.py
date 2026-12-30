@@ -433,6 +433,8 @@ class TiaModeUiTests(unittest.TestCase):
             with patch('factory_desktop.ui.window.APP_ROOT', root / 'app'):
                 w = MainWindow(root / 'ws', auto_load=False)
             self.addCleanup(w.close)
+            from factory_desktop.ui import motion as _motion
+            self.addCleanup(_motion.set_motion_enabled, _motion._user_motion_enabled)
             w.set_animations(False)
             w.resize(980, 680)
             w.show_page(1)

@@ -1,9 +1,21 @@
 import unittest
 
-from factory_desktop.services.job_diagnostics import explain_job
+from factory_desktop.services.job_diagnostics import diagnose_job, explain_job
 
 
 class JobDiagnosticsTests(unittest.TestCase):
+    def test_native_reader_failure_identifies_the_read_stage(self):
+        status = {'state': 'FAILED', 'details': {
+            'phase': 'NATIVE_READER_READING',
+            'error': 'ValueError:CLASSIC_NATIVE_FOLDER_READ_FAILED: 00000002 09 FIXTURE_CODE',
+        }}
+        diagnostic = diagnose_job(status)
+        self.assertEqual(diagnostic['error_code'], 'CLASSIC_NATIVE_FOLDER_READ_FAILED')
+        self.assertEqual(diagnostic['stage'], 'Чтение проекта NativeReader')
+        self.assertIn('00000002', diagnostic['raw_error'])
+        _, action = explain_job(status)
+        self.assertIn('SIMATIC Manager (COM)', action)
+
     def test_unverified_classic_output_explains_safe_restart(self):
         message, action = explain_job({'state': 'FAILED', 'details': {
             'error': 'ValueError:CLASSIC_LEGACY_UNVERIFIED_OUTPUT: [WinError 2] The system cannot find the file specified.',

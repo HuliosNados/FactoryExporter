@@ -55,6 +55,8 @@ class StarterProjectsTests(unittest.TestCase):
 
     def test_selected_and_filtered_drives_queue_without_classic_com(self):
         """The GUI and operator admission agree for all three export scopes."""
+        from coordinator.settings import set_classic_engine
+        set_classic_engine(self.workspace, 'com_legacy')
         window = MainWindow(self.workspace, auto_load=False)
         self.addCleanup(window.close)
         window.browser_config.update(self.config)

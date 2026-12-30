@@ -145,7 +145,7 @@ def verify_delivery(root,manifest_sha256):
         if p.stat().st_size!=row['bytes'] or digest(p)!=row['sha256']:raise ValueError('DELIVERY_FILE_CHANGED')
     return doc
 
-def publish_verified_output(receipt,destination,*,workspace):
+def publish_verified_output(receipt,destination,*,workspace,defer_sha_recheck=False):
     if (receipt.get('schema')!='factory-job-receipt-v2' or receipt.get('audit',{}).get('verified') is not True
             or receipt['audit'].get('kind')!=receipt.get('execution_kind')
             or receipt['result'].get('source_unchanged') is not True or receipt['result'].get('cleanup_proven') is not True):
@@ -206,8 +206,52 @@ def publish_verified_output(receipt,destination,*,workspace):
         atomic_json(staging/'RECEIPT.json',receipt)
         doc={'schema':'factory-output-delivery-v1','job_id':receipt['job_id'],'execution_kind':receipt['execution_kind'],
              'receipt_sha256':pin,'source_path':receipt['request']['source']['path'],'identity':receipt['request']['identity'],'files':rows}
-        atomic_json(staging/'MANIFEST.json',doc);seal=digest(staging/'MANIFEST.json');verify_delivery(staging,seal)
+        atomic_json(staging/'MANIFEST.json',doc);seal=digest(staging/'MANIFEST.json')
+        if not defer_sha_recheck:
+            verify_delivery(staging,seal)
         staging.rename(target)
-        return {'status':'VERIFIED','path':str(target),'manifest_sha256':seal,'files':len(files),'receipt_sha256':pin}
+        return {
+            'status': 'SAVED_SHA_DEFERRED' if defer_sha_recheck else 'VERIFIED',
+            'sha_recheck_deferred': bool(defer_sha_recheck),
+            'path': str(target),
+            'manifest_sha256': seal,
+            'files': len(files),
+            'receipt_sha256': pin,
+        }
     finally:
         if staging.exists():shutil.rmtree(staging)
+
+
+def verify_job_delivery(workspace, job_id):
+    """Run deferred SHA-256 verification or retry failed delivery without re-running Siemens."""
+    from .store import JobStore
+    with JobStore(workspace, job_id=job_id) as store:
+        status = store.status(job_id)
+        request = store.request(job_id)
+        details = status.get('details') or {}
+        ref = details.get('receipt')
+        if not ref or not status.get('sealed'):
+            raise ValueError('DELIVERY_VERIFIED_RECEIPT_REQUIRED')
+        receipt_path = within(workspace, ref['path'])
+        if digest(receipt_path) != ref['sha256']:
+            raise ValueError('DELIVERY_RECEIPT_CHANGED')
+        receipt = read_json(receipt_path, 64 * 1024 * 1024)
+        delivery = details.get('delivery') or {}
+        summary = dict(details.get('verification_summary') or {})
+        if delivery.get('path') and delivery.get('manifest_sha256') and Path(delivery['path']).is_dir():
+            verify_delivery(Path(delivery['path']), delivery['manifest_sha256'])
+            updated = {**delivery, 'status': 'VERIFIED', 'sha_recheck_deferred': False}
+        elif request.get('delivery'):
+            updated = publish_verified_output(receipt, request['delivery']['destination'], workspace=workspace, defer_sha_recheck=False)
+        else:
+            raise ValueError('DELIVERY_DESTINATION_NOT_CONFIGURED')
+        summary.update(source_protection='ENFORCED', sha_recheck_status='VERIFIED')
+        store.progress(
+            job_id,
+            delivery_status='VERIFIED',
+            delivery=updated,
+            delivery_error=None,
+            delivery_for_receipt_sha256=ref['sha256'],
+            verification_summary=summary,
+        )
+        return updated

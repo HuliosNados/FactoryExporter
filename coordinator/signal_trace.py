@@ -46,6 +46,7 @@ from .signal_parsing import (
 _MAX_DIRECT_MEMBER_BYTES = 16 * 1024 * 1024
 
 _TIA_SIGNAL_NATIVE_TYPES = frozenset({
+    'Siemens.Engineering.Hmi.Communication.Connection',
     'Siemens.Engineering.SW.Blocks.OB',
     'Siemens.Engineering.SW.Blocks.FB',
     'Siemens.Engineering.SW.Blocks.FC',
@@ -137,6 +138,10 @@ def _member_relevant_for_direct_trace(member: str, environment: str, tia_allowed
     norm = str(member or '').replace('\\', '/')
     fname = Path(norm).name.upper()
     suffix = Path(norm).suffix.lower()
+    if environment == 'STEP7_CLASSIC' and fname in ('SYMBOL_TABLE.ASC', 'STEP7_PROGRAM_INSTANCES.CSV'):
+        return True
+    if environment == 'TIA_PORTAL' and fname == 'OBJECTS.JSONL':
+        return True
     if suffix not in ('.xml', '.aml', '.csv', '.json', '.awl', '.stl', '.scl', '.db', '.udt', '.vbs'):
         return False
     if fname in ai_pack._NOISE_CSV_NAMES or fname in ai_pack._NOISE_TXT_NAMES:
@@ -336,6 +341,7 @@ def build_signal_graph_from_index(
                 raw_sha256=meta.get('raw_sha256') or '',
                 object_id=meta.get('object_id') or member,
                 controller=prov.get('signal_owner') or '',
+                relative_member=prov.get('relative_path') or '',
             )
 
     finally:
@@ -538,6 +544,7 @@ def build_signal_graph_from_catalog(
                 raw_sha256=ref.get('sha256') or '',
                 object_id=member,
                 controller=tia_owner(member, owners),
+                relative_member=ref.get('relative_path') or '',
             )
 
         graph.projects[pid].update(files=total, skipped=len(skipped))
