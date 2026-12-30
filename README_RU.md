@@ -187,6 +187,7 @@ cd FactoryExporter
 - [Техническое руководство WinCC flexible 2008 (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Архитектура (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)
 - [Состояние проекта (`docs/STATUS.md`)](docs/STATUS.md) и [Журнал UI (`docs/UI_CHANGELOG.md`)](docs/UI_CHANGELOG.md)
+- [План развития: резервные копии, автопоиск, диагностика ПЛК и MCP (`docs/BACKUPS_LIVE_MCP_ROADMAP_RU.md`)](docs/BACKUPS_LIVE_MCP_ROADMAP_RU.md)
 - [Участие в разработке (`CONTRIBUTING.md`)](CONTRIBUTING.md)
 
 ---

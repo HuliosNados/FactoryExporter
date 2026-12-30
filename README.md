@@ -186,6 +186,7 @@ Yes. See [`docs/PORTABILITY_RU.md`](docs/PORTABILITY_RU.md) and [`docs/GITHUB_RE
 - [WinCC flexible 2008 Technical Guide (`docs/WINCC_FLEXIBLE_RU.md`)](docs/WINCC_FLEXIBLE_RU.md)
 - [Architecture (`desktop/docs/ARCHITECTURE.md`)](desktop/docs/ARCHITECTURE.md)
 - [Project Status (`docs/STATUS.md`)](docs/STATUS.md) & [UI Changelog (`docs/UI_CHANGELOG.md`)](docs/UI_CHANGELOG.md)
+- [Development Roadmap: Backups, Auto-Index, PLC Diagnostics & MCP (`docs/BACKUPS_LIVE_MCP_ROADMAP_RU.md`)](docs/BACKUPS_LIVE_MCP_ROADMAP_RU.md)
 - [Contributing (`CONTRIBUTING.md`)](CONTRIBUTING.md)
 
 ---

@@ -849,21 +849,27 @@ p1082,0,1500,rpm</pre>
         <section id="plans" data-stage="plan" aria-labelledby="plans-title">
           <div class="plans-head">
             <h3 id="plans-title">Development roadmap</h3>
-            <span class="proposed">Proposed</span>
+            <span class="proposed">Plan B1–D1</span>
           </div>
-          <p class="plans-note">Two proposals for upcoming releases. Priority and scope are open for discussion on GitHub.</p>
+          <p class="plans-note">Staged development plan after v0.6.4 (<a href="BACKUPS_LIVE_MCP_ROADMAP_RU.md">detailed roadmap &amp; acceptance matrix</a>). Stage B1 is implemented on the development branch.</p>
           <div class="directions">
+            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#versions"></use></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+              <b>Project backups &amp; auto-index (B1–B3, I1)</b>
+              <span>B1 done: verified ZIP64 archives, local catalog &amp; safe extraction. Next: batch backups, pinning &amp; rotation, isolated RAW diff, and background FTS5 refresh.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-live" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#meter"></use></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
+              <b>PLC diagnostics &amp; MCP context (L0–L3, M1, T1)</b>
+              <span>Offline replay, charts &amp; SZL decoder (L0) plus read-only MCP snapshot tools (M1); followed by an optional isolated read-only CPU collector (Ethernet, MPI/DP).</span>
+            </button>
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"></use></svg>
               <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
               <b>WinCC Classic / V7 integration</b>
               <span>Extend HMI support beyond WinCC flexible 2008 to standalone WinCC Classic / V7 SCADA projects.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#versions"></use></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"></use></svg>
-              <b>PLC backup archive</b>
-              <span>Manage controller backups with version history, pinning, and retention policies.</span>
             </button>
           </div>
         </section>
@@ -920,7 +926,18 @@ p1082,0,1500,rpm</pre>
   <!-- Карточки описывают разработки и предложения. Они не запускают адаптеры
        и не меняют настройки установленного приложения. -->
   <template id="plan-wincc">Proposed · SCADA</template>
-  <template id="plan-backup">Proposed · Archive</template>
+  <template id="plan-backup">
+    <p class="eyebrow">In development · Stages B1–B3, I1</p>
+    <h2>Verified project backups &amp; auto-index</h2>
+    <p><b>B1 (completed on development branch):</b> manual verified ZIP64 backups of closed projects with <code>files.json</code> and <code>BACKUP_MANIFEST.json</code>, local <code>vault.sqlite</code> (never placed on SMB/NAS), three-pass TOCTOU guard, standalone verification, and safe extraction to a new empty folder.</p>
+    <p><b>Next stages:</b> B2 adds change detection, batch backups, baseline pinning, and previewed retention; B3 runs isolated RAW extraction and version diff; I1 refreshes the FTS5 search index safely without disrupting active MCP sessions.</p>
+  </template>
+  <template id="plan-live">
+    <p class="eyebrow">Roadmap 0.8.x–0.9.x · Stages L0–L3, M1, T1, D1</p>
+    <h2>PLC diagnostics &amp; MCP snapshot context</h2>
+    <p>Core Factory Exporter remains strictly offline. Stage <b>L0</b> introduces offline replay of saved PLC recordings and snapshots (<code>factory-live-snapshot-v1</code>), time-series charts, and strict SZL buffer decoding; <b>M1</b> exposes explicitly published snapshots via read-only MCP without AI-triggered PLC traffic.</p>
+    <p>An optional, separately installed read-only collector (<b>L1–L3</b>, <b>T1</b>) for Ethernet and MPI/DP transports is gated on bench verification with strict controller binding and zero write/control commands.</p>
+  </template>
   <template id="plan-tia">Proposed · TIA Portal</template>
   <template id="plan-reliability">Shipped in v0.6.4 · Export Queue</template>
   <template id="plan-signal">Shipped in v0.6.2 · Engineering Library</template>

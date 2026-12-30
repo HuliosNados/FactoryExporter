@@ -849,21 +849,27 @@ p1082,0,1500,rpm</pre>
         <section id="plans" data-stage="plan" aria-labelledby="plans-title">
           <div class="plans-head">
             <h3 id="plans-title">Направления развития</h3>
-            <span class="proposed">На обсуждении</span>
+            <span class="proposed">План B1–D1</span>
           </div>
-          <p class="plans-note">Два предложения для следующих версий. Очерёдность и сроки открыты для обсуждения в GitHub.</p>
+          <p class="plans-note">Поэтапный план развития после v0.6.4 (<a href="BACKUPS_LIVE_MCP_ROADMAP_RU.md">подробное ТЗ и матрица приёмки</a>). Этап B1 реализован в ветке разработки.</p>
           <div class="directions">
+            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#versions"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b>Резервные копии и автопоиск (B1–B3, I1)</b>
+              <span>B1 выполнен: проверяемый ZIP64, локальный каталог и безопасное извлечение. Далее: пакетный бэкап, ротация, сравнение копий (RAW diff) и автообновление индекса.</span>
+            </button>
+            <button type="button" class="direction" data-dialog="plan-live" aria-haspopup="dialog">
+              <svg class="icon" aria-hidden="true"><use href="#meter"/></svg>
+              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
+              <b>Диагностика ПЛК и MCP-контекст (L0–L3, M1, T1)</b>
+              <span>Сначала офлайн-импорт записей, графики и парсер SZL (L0) + read-only MCP (M1); затем отдельный опциональный read-only модуль чтения CPU (Ethernet, MPI/DP).</span>
+            </button>
             <button type="button" class="direction" data-dialog="plan-wincc" aria-haspopup="dialog">
               <svg class="icon" aria-hidden="true"><use href="#hmi"/></svg>
               <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
               <b>Интеграция WinCC Classic / V7</b>
               <span>Расширить поддержку HMI после WinCC flexible 2008 на самостоятельные SCADA-проекты WinCC Classic / V7.</span>
-            </button>
-            <button type="button" class="direction" data-dialog="plan-backup" aria-haspopup="dialog">
-              <svg class="icon" aria-hidden="true"><use href="#versions"/></svg>
-              <svg class="icon go" aria-hidden="true"><use href="#out"/></svg>
-              <b>Резервные копии ПЛК</b>
-              <span>Получать копии с контроллеров, вести историю версий и задавать правила хранения.</span>
             </button>
           </div>
         </section>
@@ -951,11 +957,18 @@ p1082,0,1500,rpm</pre>
     <p class="example"><b>Пример работы</b>Инженер добавляет SCADA-проект WinCC в очередь, связывает результат с ПЛК в System Pack и находит тег в индексе. Из результата поиска он открывает исходную мнемосхему в сохранённой версии.</p>
   </template>
   <template id="plan-backup">
-    <p class="eyebrow">На обсуждении · Архив</p>
-    <h2>Резервные копии ПЛК</h2>
-    <p>Сегодня RAW формируется из сохранённого проекта. Для копий непосредственно с контроллера предлагаем отдельный раздел с историей по каждому ПЛК.</p>
-    <p>У каждой копии будут дата, источник, состав и комментарий. Инженер сможет закрепить нужную версию, выбрать место хранения и задать срок хранения остальных копий.</p>
-    <p class="example"><b>Что важно проверить</b>Для каждого семейства ПЛК нужно отдельно подтвердить доступный состав копии и пригодность для восстановления. До такой проверки статус восстановления останется неизвестным.</p>
+    <p class="eyebrow">В разработке · Этапы B1–B3, I1</p>
+    <h2>Резервные копии проектов и автообновление поиска</h2>
+    <p><b>B1 (выполнен в ветке разработки):</b> ручное создание проверяемого ZIP64-архива закрытого проекта с <code>files.json</code> и <code>BACKUP_MANIFEST.json</code>, локальный каталог <code>vault.sqlite</code> (никогда не открывается через SMB/NAS), трёхпроходная защита от изменений во время копирования, автономная проверка и безопасное извлечение в новую пустую папку.</p>
+    <p><b>Далее по плану:</b> B2 — детектор изменений, пакетное копирование, закрепление эталонов и безопасная ротация с предпросмотром; B3 — выгрузка RAW из изолированной копии архива и наглядное сравнение версий; I1 — фоновое обновление поискового индекса FTS5 без нарушения активных сессий MCP.</p>
+    <p class="example"><b>Ключевой инвариант</b>Ошибка выгрузки RAW не скрывает проверенный архив проекта и не блокирует его извлечение. Оригиналы проектов никогда не изменяются.</p>
+  </template>
+  <template id="plan-live">
+    <p class="eyebrow">План 0.8.x–0.9.x · Этапы L0–L3, M1, T1, D1</p>
+    <h2>Диагностика ПЛК и контекст для MCP</h2>
+    <p>Основная поставка Factory Exporter остаётся полностью офлайн. Первый этап <b>L0</b> добавляет офлайн-импорт сохранённых записей и снимков CPU (<code>factory-live-snapshot-v1</code>), графики временных рядов и строгий декодер диагностического буфера SZL, а <b>M1</b> открывает чтение явно опубликованных снимков в read-only MCP без сетевого обмена со стороны ИИ.</p>
+    <p>Отдельный опциональный read-only компонент <b>L1–L3</b> и транспорты <b>T1</b> (Ethernet, затем встроенный MPI/DP и USB-адаптеры) выводятся только после стендовой приёмки: строгая привязка контроллера, разделение метаданных и структуры DB, запрет любых команд записи и управления CPU.</p>
+    <p class="example"><b>Граница достоверности</b>Интерфейс и MCP всегда разделяют подтверждённые факты (например, отличие блока и значение входа) и гипотезы; первопричину подтверждает инженер.</p>
   </template>
   <template id="plan-tia">
     <p class="eyebrow">На обсуждении · TIA Portal</p>
