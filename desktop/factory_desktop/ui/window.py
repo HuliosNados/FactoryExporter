@@ -556,7 +556,11 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         if self.language != 'ru':
             retranslate_widget_tree(self)
         self.timer=QTimer(self); self.timer.setInterval(1000); self.timer.timeout.connect(self.tick_progress)
-        if self.automatic_reads:self.timer.start()
+        self._auto_backup_timer = QTimer(self)
+        self._auto_backup_timer.timeout.connect(self._run_scheduled_auto_backup)
+        if self.automatic_reads:
+            self.timer.start()
+            self._sync_auto_backup_timer()
         if auto_load:QTimer.singleShot(0,self.refresh)
 
     def _translate_status_message(self, message):
@@ -982,21 +986,81 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         act_history.triggered.connect(lambda: self.open_backup_history(project=row))
         menu.exec(self.project_table.viewport().mapToGlobal(pos))
 
+    def _sync_auto_backup_timer(self):
+        """Enable or stop background auto-backup timer based on workspace plc_backup_policy (OFF by default)."""
+        if not hasattr(self, '_auto_backup_timer'):
+            return
+        from coordinator.settings import load_settings
+        try:
+            ws = load_settings(self.workspace)
+            pol = ws.plc_backup_policy
+            if self.automatic_reads and ws.plc_backup_vault and pol.get('auto_enabled', False):
+                interval_ms = max(5, int(pol.get('interval_minutes', 15))) * 60 * 1000
+                self._auto_backup_timer.setInterval(interval_ms)
+                if not self._auto_backup_timer.isActive():
+                    self._auto_backup_timer.start()
+                return
+        except (OSError, ValueError):
+            pass
+        self._auto_backup_timer.stop()
+
+    def _run_scheduled_auto_backup(self):
+        if self._backup_running or not self.automatic_reads:
+            return
+        from coordinator import backup_vault
+        from coordinator.settings import load_settings
+        try:
+            ws = load_settings(self.workspace)
+        except (OSError, ValueError):
+            return
+        if not ws.plc_backup_vault or not ws.plc_backup_policy.get('auto_enabled', False):
+            self._auto_backup_timer.stop()
+            return
+        items = [
+            {'source': row['path'], 'display_name': row.get('display_name') or row.get('name')}
+            for row in self.project_model.rows
+            if row.get('path')
+        ]
+        if not items:
+            return
+        vault = ws.plc_backup_vault
+        self._backup_running = True
+
+        def _done(res):
+            self._backup_running = False
+            created = len(res.get('created') or ())
+            if created:
+                msg = tr('Автобэкап завершён · создано копий: {count}').format(count=created)
+                self.log(msg)
+                self.statusBar().showMessage(msg, 8000)
+
+        def _fail(error):
+            self._backup_running = False
+            self.log(f'Auto-backup failed: {error}')
+
+        self.tasks.start(
+            lambda: backup_vault.run_auto_backup_pass(self.workspace, vault, items),
+            _done,
+            _fail,
+        )
+
     def create_project_backup(self, *, project=None):
-        """Create a verified ZIP64 backup for the focused or selected closed project."""
+        """Create verified ZIP64 backup(s) for the selected or checked closed project(s)."""
         if self._backup_running:
             return
         from coordinator import backup_vault
         from coordinator.settings import load_settings, set_plc_backup_vault
         from factory_desktop.ui.backup_history import format_backup_error
 
-        target = project or self.selected_project()
-        if not target:
-            checked = self.selected_projects()
-            target = checked[0] if checked else None
-        if not target or not target.get('path'):
-            self.statusBar().showMessage(tr('Выберите проект в таблице, чтобы создать резервную копию.'), 6000)
-            return
+        checked = self.selected_projects() if project is None else []
+        batch_targets = [row for row in checked if row.get('path')] if len(checked) > 1 else []
+
+        target = None
+        if not batch_targets:
+            target = project or (checked[0] if checked else None) or self.selected_project()
+            if not target or not target.get('path'):
+                self.statusBar().showMessage(tr('Выберите проект в таблице, чтобы создать резервную копию.'), 6000)
+                return
 
         try:
             vault = load_settings(self.workspace).plc_backup_vault
@@ -1016,10 +1080,57 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                 QMessageBox.warning(self, tr('Создание резервной копии'), msg)
                 return
 
-        src_path = str(target['path'])
-        display_name = str(target.get('display_name') or target.get('name') or Path(src_path).stem)
         self._backup_running = True
         self.create_backup_button.setEnabled(False)
+
+        if batch_targets:
+            items = [
+                {
+                    'source': str(row['path']),
+                    'display_name': str(row.get('display_name') or row.get('name') or Path(row['path']).stem),
+                }
+                for row in batch_targets
+            ]
+            self.statusBar().showMessage(
+                tr('Пакетное создание резервных копий ({count})…').format(count=len(items))
+            )
+
+            def _batch_done(res):
+                self._backup_running = False
+                self.create_backup_button.setEnabled(True)
+                msg = tr('Пакетное копирование завершено · создано: {created} · без изменений: {unchanged} · ошибок: {failed}').format(
+                    created=len(res.get('created') or ()),
+                    unchanged=len(res.get('no_changes') or ()),
+                    failed=len(res.get('failed') or ()),
+                )
+                self.log(msg)
+                self.statusBar().showMessage(msg, 10000)
+                if res.get('failed'):
+                    details = '\n'.join(
+                        f"• {f.get('display_name')}: {format_backup_error(f.get('error', ''))}"
+                        for f in res['failed'][:6]
+                    )
+                    QMessageBox.warning(self, tr('Создание резервной копии'), msg + '\n\n' + details)
+
+            def _batch_fail(error):
+                self._backup_running = False
+                self.create_backup_button.setEnabled(True)
+                msg = format_backup_error(error)
+                self.log(f'Batch backup failed: {error}')
+                self.statusBar().showMessage(msg, 8000)
+                QMessageBox.warning(self, tr('Создание резервной копии'), msg)
+
+            self.tasks.start(
+                lambda: backup_vault.create_backups_batch(
+                    self.workspace, vault, items, source_origin='manual_batch'
+                ),
+                _batch_done,
+                _batch_fail,
+            )
+            return
+
+        src_path = str(target['path'])
+        display_name = str(target.get('display_name') or target.get('name') or Path(src_path).stem)
         self.statusBar().showMessage(tr('Создание и проверка архива ZIP64…'))
 
         def _done(res):

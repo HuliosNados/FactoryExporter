@@ -42,6 +42,17 @@ DEFAULT_VERIFICATION_POLICY = {
     'source_freshness_check': 'strict',
 }
 
+DEFAULT_PLC_BACKUP_POLICY = {
+    'auto_enabled': False,
+    'interval_minutes': 15,
+    'quiet_seconds': 60,
+    'defer_when_siemens_open': True,
+    'retention_enabled': False,
+    'keep_days': 90,
+    'min_keep_per_project': 3,
+    'max_vault_bytes': 0,
+}
+
 _ALLOWED_OVERRIDE_FIELDS = frozenset({
     'display_name', 'source_path', 'resource_limits', 'scratch_directory',
     'classic_engine', 'tia_mode', 'verification_policy', 'updated_utc',
@@ -83,6 +94,35 @@ def _validate_verification_policy(raw, *, base: dict | None = None) -> dict:
     for key, value in raw.items():
         if not isinstance(value, str) or value not in allowed[key]:
             raise ValueError('VERIFICATION_POLICY_INVALID')
+        merged[key] = value
+    return merged
+
+
+def _validate_plc_backup_policy(raw, *, base: dict | None = None) -> dict:
+    merged = dict(DEFAULT_PLC_BACKUP_POLICY if base is None else base)
+    if raw is None:
+        return merged
+    if not isinstance(raw, dict) or set(raw) - set(DEFAULT_PLC_BACKUP_POLICY):
+        raise ValueError('PLC_BACKUP_POLICY_INVALID')
+    for key, value in raw.items():
+        if key in ('auto_enabled', 'defer_when_siemens_open', 'retention_enabled'):
+            if type(value) is not bool:
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key == 'interval_minutes':
+            if type(value) is not int or not (5 <= value <= 1440):
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key == 'quiet_seconds':
+            if type(value) is not int or not (30 <= value <= 3600):
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key == 'keep_days':
+            if type(value) is not int or not (0 <= value <= 3650):
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key == 'min_keep_per_project':
+            if type(value) is not int or not (1 <= value <= 1000):
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key == 'max_vault_bytes':
+            if type(value) is not int or value < 0:
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
         merged[key] = value
     return merged
 
@@ -149,6 +189,7 @@ class Settings:
     verification_policy: dict = field(default_factory=lambda: dict(DEFAULT_VERIFICATION_POLICY))
     project_overrides: dict = field(default_factory=dict)
     plc_backup_vault: Path | None = None
+    plc_backup_policy: dict = field(default_factory=lambda: dict(DEFAULT_PLC_BACKUP_POLICY))
 
 
 def load_settings(path: Path) -> Settings:
@@ -163,9 +204,9 @@ def load_settings(path: Path) -> Settings:
     doc=read_json(config) if config.exists() else {'schema':'factory-settings-v1'}
     allowed_doc = {
         'schema', 'native_enabled', 'classic_enabled', 'classic_engine', 'environment_profile',
-        'campaign_profile', 'backup_destination', 'plc_backup_vault', 'scratch_directory',
-        'resource_limits', 'legacy_imports', 'allow_low_memory', 'low_memory_policy',
-        'winccflex_sql_instance', 'verification_policy', 'project_overrides',
+        'campaign_profile', 'backup_destination', 'plc_backup_vault', 'plc_backup_policy',
+        'scratch_directory', 'resource_limits', 'legacy_imports', 'allow_low_memory',
+        'low_memory_policy', 'winccflex_sql_instance', 'verification_policy', 'project_overrides',
     }
     if doc.get('schema')!='factory-settings-v1' or set(doc)-allowed_doc:
         raise ValueError('SETTINGS_SCHEMA')
@@ -186,6 +227,7 @@ def load_settings(path: Path) -> Settings:
     def profile(k):return within(root,doc[k]) if doc.get(k) else None
     backup=Path(doc['backup_destination']).absolute() if doc.get('backup_destination') else None
     plc_backup_vault=Path(doc['plc_backup_vault']).resolve() if doc.get('plc_backup_vault') else None
+    plc_backup_policy=_validate_plc_backup_policy(doc.get('plc_backup_policy'))
     scratch=Path(doc['scratch_directory']).resolve() if doc.get('scratch_directory') else None
     limits=_validate_resource_limits(doc.get('resource_limits',{}))
     verification_policy=_validate_verification_policy(doc.get('verification_policy'))
@@ -198,6 +240,7 @@ def load_settings(path: Path) -> Settings:
         profile('campaign_profile'), backup, classic_enabled, scratch, limits,
         allow_low_memory, instance.split('\\')[-1].upper(), low_memory_policy,
         classic_engine, verification_policy, project_overrides, plc_backup_vault,
+        plc_backup_policy,
     )
 
 
@@ -220,7 +263,7 @@ def effective_settings_for_source(path: Path, source_path: str | Path | None) ->
         base.campaign_profile, base.backup_destination, base.classic_enabled, scratch,
         merged_limits, base.allow_low_memory, base.winccflex_sql_instance,
         base.low_memory_policy, engine, merged_policy, base.project_overrides,
-        base.plc_backup_vault,
+        base.plc_backup_vault, base.plc_backup_policy,
     )
 
 
@@ -306,6 +349,16 @@ def set_plc_backup_vault(path: Path, directory: str | Path | None) -> Settings:
         doc['plc_backup_vault'] = str(resolved)
     else:
         doc.pop('plc_backup_vault', None)
+    atomic_json(config, doc)
+    return load_settings(root)
+
+
+def set_plc_backup_policy(path: Path, policy: dict) -> Settings:
+    """Persist validated PLC project auto-backup and retention policy (auto stays off unless enabled)."""
+    root, config, doc = _load_doc(path)
+    current = _validate_plc_backup_policy(doc.get('plc_backup_policy'))
+    merged = _validate_plc_backup_policy(policy, base=current)
+    doc['plc_backup_policy'] = merged
     atomic_json(config, doc)
     return load_settings(root)
 

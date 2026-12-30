@@ -2957,5 +2957,26 @@
     "de": "Archivbeschädigung erkannt: {0}",
     "zh": "检测到归档损坏：{0}",
     "es": "Se detectó corrupción en el archivo: {0}"
+  },
+  {
+    "regex": "^Автобэкап завершён · создано копий: (\\d+)$",
+    "en": "Auto-backup completed · backups created: {0}",
+    "de": "Auto-Sicherung abgeschlossen · erstellte Sicherungen: {0}",
+    "zh": "自动备份完成 · 已创建备份：{0}",
+    "es": "Copia automática completada · copias creadas: {0}"
+  },
+  {
+    "regex": "^Пакетное создание резервных копий \\((\\d+)\\)…$",
+    "en": "Creating batch backups ({0})…",
+    "de": "Stapelsicherung wird erstellt ({0})…",
+    "zh": "正在批量创建备份（{0}）…",
+    "es": "Creando copias en lote ({0})…"
+  },
+  {
+    "regex": "^Пакетное копирование завершено · создано: (\\d+) · без изменений: (\\d+) · ошибок: (\\d+)$",
+    "en": "Batch backup finished · created: {0} · unchanged: {1} · errors: {2}",
+    "de": "Stapelsicherung abgeschlossen · erstellt: {0} · unverändert: {1} · Fehler: {2}",
+    "zh": "批量备份完成 · 已创建：{0} · 无更改：{1} · 错误：{2}",
+    "es": "Copia en lote completada · creadas: {0} · sin cambios: {1} · errores: {2}"
   }
 ]

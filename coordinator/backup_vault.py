@@ -14,7 +14,7 @@ Design invariants:
 """
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import ntpath
@@ -24,6 +24,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import threading
 import time
 import unicodedata
 import uuid
@@ -52,7 +53,45 @@ PAYLOAD_NAME = 'payload.zip'
 MANIFEST_SCHEMA = 'factory-plc-backup-v1'
 FILES_SCHEMA = 'factory-plc-backup-files-v1'
 EVENT_SCHEMA = 'factory-plc-backup-event-v1'
+JOURNAL_HEAD_NAME = '.journal_head.json'
+JOURNAL_HEAD_SCHEMA = 'factory-plc-backup-journal-head-v1'
 TREE_HASH_VERSION = 'tree-sha256-v1'
+
+SIEMENS_PROCESS_NAMES = frozenset({
+    's7tgtopx.exe',
+    's7otbxsx.exe',
+    's7kafapx.exe',
+    'siemens.automation.portal.exe',
+    'hmies.exe',
+    'starter.exe',
+    'u7umc.exe',
+})
+
+_ACTIVE_READERS_LOCK = threading.RLock()
+_ACTIVE_READERS: dict[str, int] = {}
+_RETENTION_LOCK = threading.RLock()
+
+
+@contextmanager
+def acquire_backup_reader(backup_id: str):
+    """Mark a backup as actively read so retention never deletes it mid-read."""
+    bid = str(backup_id)
+    with _ACTIVE_READERS_LOCK:
+        _ACTIVE_READERS[bid] = _ACTIVE_READERS.get(bid, 0) + 1
+    try:
+        yield
+    finally:
+        with _ACTIVE_READERS_LOCK:
+            cur = _ACTIVE_READERS.get(bid, 0)
+            if cur <= 1:
+                _ACTIVE_READERS.pop(bid, None)
+            else:
+                _ACTIVE_READERS[bid] = cur - 1
+
+
+def _is_reader_active(backup_id: str) -> bool:
+    with _ACTIVE_READERS_LOCK:
+        return _ACTIVE_READERS.get(str(backup_id), 0) > 0
 
 ARTIFACT_TYPES = ('PROJECT_ARCHIVE', 'CPU_BLOCK_UPLOAD', 'DB_ACTUAL_VALUES', 'MEMORY_CARD_IMAGE')
 INTEGRITY_STATES = ('UNKNOWN', 'VERIFIED', 'CORRUPTED')
@@ -478,7 +517,13 @@ def _connect_db(workspace: Path) -> sqlite3.Connection:
             source_tree_sha256 TEXT NOT NULL,
             payload_sha256 TEXT NOT NULL,
             manifest_sha256 TEXT NOT NULL,
-            tool_version TEXT NOT NULL DEFAULT ''
+            tool_version TEXT NOT NULL DEFAULT '',
+            pinned INTEGER NOT NULL DEFAULT 0,
+            is_program_baseline INTEGER NOT NULL DEFAULT 0,
+            is_params_baseline INTEGER NOT NULL DEFAULT 0,
+            is_mode_baseline INTEGER NOT NULL DEFAULT 0,
+            incident_locked INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT ''
         );
 
         CREATE INDEX IF NOT EXISTS idx_backups_project_created
@@ -495,9 +540,51 @@ def _connect_db(workspace: Path) -> sqlite3.Connection:
             payload_json TEXT NOT NULL,
             FOREIGN KEY (backup_id) REFERENCES backups(backup_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS project_scan_cache (
+            project_id TEXT PRIMARY KEY,
+            source_path TEXT NOT NULL,
+            file_count INTEGER NOT NULL,
+            total_bytes INTEGER NOT NULL,
+            max_mtime_ns INTEGER NOT NULL,
+            meta_signature TEXT NOT NULL,
+            last_checked_utc TEXT NOT NULL,
+            last_full_tree_sha256 TEXT,
+            last_full_checked_utc TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS retention_audit (
+            audit_id TEXT PRIMARY KEY,
+            vault_id TEXT NOT NULL,
+            created_utc TEXT NOT NULL,
+            action TEXT NOT NULL,
+            policy_json TEXT NOT NULL,
+            decision_json TEXT NOT NULL
+        );
         '''
     )
+    # Safe additive migration for existing B1 databases.
+    existing_cols = {row['name'] for row in conn.execute('PRAGMA table_info(backups)').fetchall()}
+    migrations = (
+        ('pinned', 'INTEGER NOT NULL DEFAULT 0'),
+        ('is_program_baseline', 'INTEGER NOT NULL DEFAULT 0'),
+        ('is_params_baseline', 'INTEGER NOT NULL DEFAULT 0'),
+        ('is_mode_baseline', 'INTEGER NOT NULL DEFAULT 0'),
+        ('incident_locked', 'INTEGER NOT NULL DEFAULT 0'),
+        ('note', "TEXT NOT NULL DEFAULT ''"),
+    )
+    for col, ddl in migrations:
+        if col not in existing_cols:
+            conn.execute(f'ALTER TABLE backups ADD COLUMN {col} {ddl}')
     return conn
+
+
+def _row_to_backup_dict(row: sqlite3.Row) -> dict:
+    doc = dict(row)
+    for flag in ('pinned', 'is_program_baseline', 'is_params_baseline', 'is_mode_baseline', 'incident_locked'):
+        doc[flag] = bool(doc.get(flag, 0))
+    doc['note'] = str(doc.get('note') or '')
+    return doc
 
 
 def initialise_vault(workspace: Path, vault_root: str | Path, *, allow_foreign_read: bool = False) -> dict:
@@ -545,7 +632,15 @@ def initialise_vault(workspace: Path, vault_root: str | Path, *, allow_foreign_r
     }
     atomic_json(marker_path, marker_doc)
     (vault / 'snapshots').mkdir(exist_ok=True)
-    (vault / 'events').mkdir(exist_ok=True)
+    events_dir = vault / 'events'
+    events_dir.mkdir(exist_ok=True)
+    atomic_json(events_dir / JOURNAL_HEAD_NAME, {
+        'schema': JOURNAL_HEAD_SCHEMA,
+        'vault_id': vid,
+        'event_count': 0,
+        'last_event_id': None,
+        'updated_utc': _utc_now(),
+    })
     return {
         'vault_id': vid,
         'owner_workspace_id': owner_id,
@@ -560,15 +655,62 @@ def _write_vault_event(vault_root: Path | None, event_doc: dict) -> None:
         return
     try:
         vroot = no_links(_FilePath(vault_root).resolve())
-        if not (vroot / VAULT_MARKER).is_file():
+        marker = vroot / VAULT_MARKER
+        if not marker.is_file():
             return
         events_dir = vroot / 'events'
         events_dir.mkdir(exist_ok=True)
         eid = _safe_id(event_doc['event_id'], 'EVENT_ID')
         atomic_json(events_dir / f'{eid}.json', event_doc, immutable=True)
+        count = sum(
+            1 for p in events_dir.glob('*.json')
+            if p.name != JOURNAL_HEAD_NAME
+        )
+        vid = read_json(marker).get('vault_id', '')
+        atomic_json(events_dir / JOURNAL_HEAD_NAME, {
+            'schema': JOURNAL_HEAD_SCHEMA,
+            'vault_id': vid,
+            'event_count': count,
+            'last_event_id': eid,
+            'updated_utc': _utc_now(),
+        })
     except (OSError, ValueError):
         # Local SQLite remains authoritative if vault is offline or read-only.
         pass
+
+
+def _check_journal_health(vault: Path, db: sqlite3.Connection, vault_id: str) -> str:
+    """Detect deleted or truncated vault event journals so retention fails closed."""
+    events_dir = vault / 'events'
+    if not events_dir.is_dir():
+        return 'JOURNAL_LOST'
+    try:
+        disk_events = [p for p in events_dir.glob('*.json') if p.name != JOURNAL_HEAD_NAME]
+    except OSError:
+        return 'JOURNAL_LOST'
+
+    head_path = events_dir / JOURNAL_HEAD_NAME
+    if head_path.is_file():
+        try:
+            head = read_json(head_path)
+            if head.get('schema') != JOURNAL_HEAD_SCHEMA:
+                return 'JOURNAL_LOST'
+            expected_count = int(head.get('event_count') or 0)
+            if len(disk_events) < expected_count:
+                return 'JOURNAL_LOST'
+        except (OSError, ValueError):
+            return 'JOURNAL_LOST'
+
+    db_event_row = db.execute(
+        '''SELECT COUNT(*) AS cnt FROM backup_events e
+           JOIN backups b ON b.backup_id = e.backup_id
+           WHERE b.vault_id = ?''',
+        (vault_id,),
+    ).fetchone()
+    db_event_count = int(db_event_row['cnt']) if db_event_row else 0
+    if db_event_count > 0 and len(disk_events) < db_event_count:
+        return 'JOURNAL_LOST'
+    return 'OK'
 
 
 # ---------------------------------------------------------------------------
@@ -836,6 +978,7 @@ def create_backup(
         published = True
 
         # Local SQLite commit (isolated from NAS/SMB).
+        meta = _scan_container_metadata(container, single_file=single_file)
         with closing(_connect_db(ws)) as db, db:
             db.execute(
                 '''INSERT INTO backups (
@@ -856,6 +999,7 @@ def create_backup(
                     manifest_sha, tool_ver,
                 ),
             )
+            _upsert_scan_cache(db, project_id, str(resolved['descriptor_path']), meta, full_hash=copied_hash)
 
         return {
             'status': 'CREATED',
@@ -867,6 +1011,7 @@ def create_backup(
             'integrity': 'VERIFIED',
             'completeness': 'COMPLETE',
             'artifact_type': 'PROJECT_ARCHIVE',
+            'source_origin': manifest_doc['source_origin'],
             'restore_status': 'NOT_TESTED',
             'raw_status': 'NONE',
             'source_tree_sha256': copied_hash,
@@ -1346,7 +1491,7 @@ def set_backup_raw_status(
                VALUES (?, ?, 'RAW_STATUS', ?, ?)''',
             (event_id, backup_id, now, _compact_json(payload)),
         )
-        updated = dict(db.execute('SELECT * FROM backups WHERE backup_id = ?', (backup_id,)).fetchone())
+        updated = _row_to_backup_dict(db.execute('SELECT * FROM backups WHERE backup_id = ?', (backup_id,)).fetchone())
     if vault_root_str:
         _write_vault_event(Path(vault_root_str), {
             'schema': EVENT_SCHEMA,
@@ -1366,12 +1511,12 @@ def list_backups(
     project_id: str | None = None,
 ) -> list[dict]:
     """List backups from local ``workspace/state/backups/vault.sqlite`` (newest first)."""
-    ws = source_path(workspace)
+    ws = _source_path(workspace)
     clauses: list[str] = []
     params: list[object] = []
 
     if vault_root is not None:
-        vroot = no_links(_FilePath(vault_root).resolve())
+        vroot = _no_links(_FilePath(vault_root).resolve())
         marker = vroot / VAULT_MARKER
         if marker.is_file():
             doc = read_json(marker)
@@ -1393,7 +1538,7 @@ def list_backups(
             f'SELECT * FROM backups{where} ORDER BY created_utc DESC, backup_id DESC',
             params,
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [_row_to_backup_dict(r) for r in rows]
 
 
 def verify_and_update_backup(workspace: str | Path, backup_id: str, *, cancel=None) -> dict:
@@ -1589,6 +1734,8 @@ def reconcile_vault(workspace: str | Path, vault_root: str | Path) -> dict:
         if events_dir.is_dir():
             event_docs = []
             for epath in sorted(events_dir.glob('*.json')):
+                if epath.name == JOURNAL_HEAD_NAME:
+                    continue
                 try:
                     edoc = read_json(epath)
                     if edoc.get('schema') == EVENT_SCHEMA:
@@ -1630,7 +1777,22 @@ def reconcile_vault(workspace: str | Path, vault_root: str | Path) -> dict:
                                 bid,
                             ),
                         )
+                    elif etype == 'FLAGS_UPDATED':
+                        updates = []
+                        vals = []
+                        for col in ('pinned', 'is_program_baseline', 'is_params_baseline', 'is_mode_baseline', 'incident_locked'):
+                            if col in payload:
+                                updates.append(f'{col} = ?')
+                                vals.append(1 if payload[col] else 0)
+                        if 'note' in payload:
+                            updates.append('note = ?')
+                            vals.append(str(payload['note'] or '')[:1024])
+                        if updates:
+                            vals.append(bid)
+                            db.execute(f"UPDATE backups SET {', '.join(updates)} WHERE backup_id = ?", vals)
                 events_replayed += 1
+
+        journal_status = _check_journal_health(vault, db, vault_id)
 
     return {
         'vault_id': vault_id,
@@ -1640,5 +1802,799 @@ def reconcile_vault(workspace: str | Path, vault_root: str | Path) -> dict:
         'already_registered': already_registered,
         'incomplete_staging': incomplete_staging,
         'events_replayed': events_replayed,
+        'journal_status': journal_status,
         'is_owner': vault_info['is_owner'],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage B2: Change detector, batch backup, pinning/baselines, auto-backup & retention
+# ---------------------------------------------------------------------------
+
+def _scan_container_metadata(container: Path, *, single_file: bool = False, cancel=None) -> dict:
+    """Cheap metadata-only scan (sizes, paths, mtimes); NEVER proves byte equality."""
+    root = _no_links(_FilePath(container).resolve())
+    entries: list[tuple[str, int, int]] = []
+    empty_dirs: list[str] = []
+    max_mtime_ns = 0
+    total_bytes = 0
+
+    if single_file or root.is_file():
+        _check_cancel(cancel)
+        st = root.stat()
+        rel = _safe_rel_path(root.name)
+        entries.append((rel, int(st.st_size), int(st.st_mtime_ns)))
+        max_mtime_ns = int(st.st_mtime_ns)
+        total_bytes = int(st.st_size)
+    else:
+        for dirpath, dirnames, filenames in os.walk(os.fspath(root), topdown=True, followlinks=False):
+            _check_cancel(cancel)
+            dirnames.sort()
+            filenames.sort()
+            cur = _FilePath(dirpath)
+            _no_links(cur)
+            rel_dir_parts = cur.relative_to(root).parts
+            if rel_dir_parts and not dirnames and not filenames:
+                empty_dirs.append(_safe_rel_path('/'.join(rel_dir_parts)))
+            for dname in dirnames:
+                _no_links(cur / dname)
+            for fname in filenames:
+                _check_cancel(cancel)
+                fpath = _no_links(cur / fname)
+                st = fpath.stat()
+                rel = _safe_rel_path('/'.join(fpath.relative_to(root).parts))
+                sz = int(st.st_size)
+                mt = int(st.st_mtime_ns)
+                entries.append((rel, sz, mt))
+                total_bytes += sz
+                if mt > max_mtime_ns:
+                    max_mtime_ns = mt
+
+    entries.sort(key=lambda r: unicodedata.normalize('NFC', r[0]))
+    empty_dirs.sort(key=lambda d: unicodedata.normalize('NFC', d))
+    h = hashlib.sha256()
+    h.update(b'meta-sig-v1\n')
+    for rel, sz, mt in entries:
+        h.update(f'F\t{unicodedata.normalize("NFC", rel)}\t{sz}\t{mt}\n'.encode('utf-8'))
+    for d in empty_dirs:
+        h.update(f'D\t{unicodedata.normalize("NFC", d)}\n'.encode('utf-8'))
+    return {
+        'file_count': len(entries),
+        'empty_dir_count': len(empty_dirs),
+        'total_bytes': total_bytes,
+        'max_mtime_ns': max_mtime_ns,
+        'meta_signature': h.hexdigest(),
+    }
+
+
+def _upsert_scan_cache(
+    db: sqlite3.Connection,
+    project_id: str,
+    source_path_str: str,
+    meta: dict,
+    *,
+    full_hash: str | None = None,
+) -> None:
+    now = _utc_now()
+    if full_hash is not None:
+        db.execute(
+            '''INSERT INTO project_scan_cache (
+                   project_id, source_path, file_count, total_bytes, max_mtime_ns,
+                   meta_signature, last_checked_utc, last_full_tree_sha256, last_full_checked_utc
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(project_id) DO UPDATE SET
+                   source_path = excluded.source_path,
+                   file_count = excluded.file_count,
+                   total_bytes = excluded.total_bytes,
+                   max_mtime_ns = excluded.max_mtime_ns,
+                   meta_signature = excluded.meta_signature,
+                   last_checked_utc = excluded.last_checked_utc,
+                   last_full_tree_sha256 = excluded.last_full_tree_sha256,
+                   last_full_checked_utc = excluded.last_full_checked_utc''',
+            (
+                project_id, source_path_str, meta['file_count'], meta['total_bytes'],
+                meta['max_mtime_ns'], meta['meta_signature'], now, full_hash, now,
+            ),
+        )
+    else:
+        db.execute(
+            '''INSERT INTO project_scan_cache (
+                   project_id, source_path, file_count, total_bytes, max_mtime_ns,
+                   meta_signature, last_checked_utc
+               ) VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(project_id) DO UPDATE SET
+                   source_path = excluded.source_path,
+                   file_count = excluded.file_count,
+                   total_bytes = excluded.total_bytes,
+                   max_mtime_ns = excluded.max_mtime_ns,
+                   meta_signature = excluded.meta_signature,
+                   last_checked_utc = excluded.last_checked_utc''',
+            (
+                project_id, source_path_str, meta['file_count'], meta['total_bytes'],
+                meta['max_mtime_ns'], meta['meta_signature'], now,
+            ),
+        )
+
+
+def detect_project_changes(
+    workspace: str | Path,
+    vault_root: str | Path | None,
+    source: str | Path,
+    *,
+    project_pack_id: str | None = None,
+    full_hash: bool = False,
+    quiet_seconds: int | None = None,
+    cancel=None,
+) -> dict:
+    """Detect whether a project changed since its latest verified backup.
+
+    With ``full_hash=False`` returns ``METADATA_UNCHANGED`` (never claims byte-level
+    proof). With ``full_hash=True`` computes full ``tree-sha256-v1`` and returns
+    ``CONTENT_UNCHANGED`` or ``CONTENT_CHANGED``.
+    """
+    _check_cancel(cancel)
+    ws = _source_path(workspace)
+    src_path = Path(source)
+    if not src_path.exists():
+        return {'status': 'SOURCE_MISSING', 'source': str(source), 'changed': False}
+    try:
+        resolved = resolve_project_source(src_path)
+    except BackupVaultError as exc:
+        return {'status': 'UNSUPPORTED', 'source': str(source), 'error': str(exc), 'changed': False}
+
+    container = resolved['container_root']
+    single_file = bool(resolved['single_file'])
+    project_id, _ = _project_id_for(resolved, project_pack_id)
+
+    vault_id: str | None = None
+    if vault_root is not None:
+        vroot = _no_links(_FilePath(vault_root).resolve())
+        marker = vroot / VAULT_MARKER
+        if marker.is_file():
+            try:
+                vault_id = read_json(marker).get('vault_id')
+            except (OSError, ValueError):
+                vault_id = None
+
+    with closing(_connect_db(ws)) as db:
+        if vault_id:
+            latest = db.execute(
+                '''SELECT * FROM backups
+                   WHERE project_id = ? AND vault_id = ? AND integrity = 'VERIFIED'
+                   ORDER BY created_utc DESC, backup_id DESC LIMIT 1''',
+                (project_id, vault_id),
+            ).fetchone()
+        else:
+            latest = db.execute(
+                '''SELECT * FROM backups
+                   WHERE project_id = ? AND integrity = 'VERIFIED'
+                   ORDER BY created_utc DESC, backup_id DESC LIMIT 1''',
+                (project_id,),
+            ).fetchone()
+        cached = db.execute(
+            'SELECT * FROM project_scan_cache WHERE project_id = ?',
+            (project_id,),
+        ).fetchone()
+
+    try:
+        meta = _scan_container_metadata(container, single_file=single_file, cancel=cancel)
+    except PermissionError as exc:
+        return {'status': 'ACCESS_ERROR', 'project_id': project_id, 'source': str(source), 'error': str(exc), 'changed': False}
+
+    age_seconds = max(0.0, time.time() - (meta['max_mtime_ns'] / 1e9)) if meta['max_mtime_ns'] else 0.0
+    in_quiet_wait = bool(quiet_seconds is not None and age_seconds < float(quiet_seconds))
+
+    if latest is None:
+        return {
+            'status': 'NO_BACKUP_YET',
+            'project_id': project_id,
+            'source': str(resolved['descriptor_path']),
+            'changed': True,
+            'age_seconds': age_seconds,
+            'in_quiet_wait': in_quiet_wait,
+            'file_count': meta['file_count'],
+            'total_bytes': meta['total_bytes'],
+        }
+
+    if full_hash:
+        try:
+            _, _, tree_hash = _read_container_tree(container, single_file=single_file, cancel=cancel)
+        except BackupVaultError as exc:
+            return {'status': 'ACCESS_ERROR', 'project_id': project_id, 'source': str(source), 'error': str(exc), 'changed': False}
+        unchanged = (tree_hash == latest['source_tree_sha256'])
+        with closing(_connect_db(ws)) as db, db:
+            _upsert_scan_cache(db, project_id, str(resolved['descriptor_path']), meta, full_hash=tree_hash)
+        return {
+            'status': 'CONTENT_UNCHANGED' if unchanged else 'CONTENT_CHANGED',
+            'project_id': project_id,
+            'latest_backup_id': latest['backup_id'],
+            'source': str(resolved['descriptor_path']),
+            'changed': not unchanged,
+            'age_seconds': age_seconds,
+            'in_quiet_wait': in_quiet_wait,
+            'file_count': meta['file_count'],
+            'total_bytes': meta['total_bytes'],
+        }
+
+    if cached is not None and cached['last_full_tree_sha256'] == latest['source_tree_sha256']:
+        meta_same = (cached['meta_signature'] == meta['meta_signature'])
+    else:
+        # Imported backup with no local scan cache yet: compare counts & uncompressed size conservatively.
+        meta_same = (
+            meta['file_count'] == int(latest['file_count'])
+            and meta['total_bytes'] == int(latest['uncompressed_bytes'])
+        )
+        if meta_same:
+            with closing(_connect_db(ws)) as db, db:
+                _upsert_scan_cache(
+                    db, project_id, str(resolved['descriptor_path']), meta,
+                    full_hash=latest['source_tree_sha256'],
+                )
+
+    return {
+        'status': 'METADATA_UNCHANGED' if meta_same else 'METADATA_CHANGED',
+        'project_id': project_id,
+        'latest_backup_id': latest['backup_id'],
+        'source': str(resolved['descriptor_path']),
+        'changed': not meta_same,
+        'age_seconds': age_seconds,
+        'in_quiet_wait': in_quiet_wait,
+        'file_count': meta['file_count'],
+        'total_bytes': meta['total_bytes'],
+    }
+
+
+def create_backups_batch(
+    workspace: str | Path,
+    vault_root: str | Path,
+    items: list,
+    *,
+    source_origin: str = 'manual_batch',
+    allow_duplicate: bool = False,
+    cancel=None,
+    on_progress=None,
+) -> dict:
+    """Create verified backups for multiple projects in sequence, isolating per-project errors."""
+    created: list[dict] = []
+    no_changes: list[dict] = []
+    deferred: list[dict] = []
+    failed: list[dict] = []
+    cancelled = False
+    total = len(items)
+
+    for idx, raw in enumerate(items, start=1):
+        if cancel is not None and cancel():
+            cancelled = True
+            break
+        if isinstance(raw, dict):
+            src = raw.get('source') or raw.get('path')
+            dname = raw.get('display_name') or raw.get('name')
+            pack_id = raw.get('project_pack_id')
+        else:
+            src = raw
+            dname = None
+            pack_id = None
+        _emit_progress(on_progress, stage='batch_item', current=idx, total=max(1, total), source=str(src), display_name=dname)
+        try:
+            res = create_backup(
+                workspace,
+                vault_root,
+                src,
+                display_name=dname,
+                project_pack_id=pack_id,
+                source_origin=source_origin,
+                allow_duplicate=allow_duplicate,
+                cancel=cancel,
+            )
+            if res.get('status') == 'NO_CHANGES':
+                no_changes.append(res)
+            else:
+                created.append(res)
+        except BackupVaultError as exc:
+            if str(exc) == 'BACKUP_CANCELLED':
+                cancelled = True
+                break
+            failed.append({'source': str(src), 'display_name': dname or str(src), 'error': str(exc)})
+        except (OSError, ValueError) as exc:
+            failed.append({'source': str(src), 'display_name': dname or str(src), 'error': str(exc)})
+
+    return {
+        'status': 'CANCELLED' if cancelled else 'COMPLETED',
+        'created': created,
+        'no_changes': no_changes,
+        'deferred': deferred,
+        'failed': failed,
+        'cancelled': cancelled,
+        'total': total,
+    }
+
+
+def set_backup_flags(
+    workspace: str | Path,
+    backup_id: str,
+    *,
+    pinned: bool = ...,
+    is_program_baseline: bool = ...,
+    is_params_baseline: bool = ...,
+    is_mode_baseline: bool = ...,
+    incident_locked: bool = ...,
+    note: str = ...,
+) -> dict:
+    """Update independent retention-pin, baseline flags, and note, mirroring to vault events."""
+    ws = _source_path(workspace)
+    now = _utc_now()
+    event_id = uuid.uuid4().hex
+    payload: dict = {}
+    updates: list[str] = []
+    values: list[object] = []
+
+    flag_specs = (
+        ('pinned', pinned),
+        ('is_program_baseline', is_program_baseline),
+        ('is_params_baseline', is_params_baseline),
+        ('is_mode_baseline', is_mode_baseline),
+        ('incident_locked', incident_locked),
+    )
+    for col, val in flag_specs:
+        if val is not ...:
+            bval = bool(val)
+            payload[col] = bval
+            updates.append(f'{col} = ?')
+            values.append(1 if bval else 0)
+    if note is not ...:
+        clean_note = str(note or '')[:1024]
+        payload['note'] = clean_note
+        updates.append('note = ?')
+        values.append(clean_note)
+
+    vault_root_str: str | None = None
+    with _RETENTION_LOCK:
+        with closing(_connect_db(ws)) as db, db:
+            row = db.execute('SELECT * FROM backups WHERE backup_id = ?', (backup_id,)).fetchone()
+            if row is None:
+                raise BackupVaultError(f'BACKUP_NOT_FOUND: {backup_id}')
+            vault_root_str = row['vault_root']
+            if updates:
+                db.execute(
+                    f"UPDATE backups SET {', '.join(updates)} WHERE backup_id = ?",
+                    (*values, backup_id),
+                )
+                db.execute(
+                    '''INSERT OR IGNORE INTO backup_events (event_id, backup_id, event_type, created_utc, payload_json)
+                       VALUES (?, ?, 'FLAGS_UPDATED', ?, ?)''',
+                    (event_id, backup_id, now, _compact_json(payload)),
+                )
+            updated = _row_to_backup_dict(db.execute('SELECT * FROM backups WHERE backup_id = ?', (backup_id,)).fetchone())
+        if updates and vault_root_str:
+            _write_vault_event(Path(vault_root_str), {
+                'schema': EVENT_SCHEMA,
+                'event_id': event_id,
+                'backup_id': backup_id,
+                'event_type': 'FLAGS_UPDATED',
+                'created_utc': now,
+                'payload': payload,
+            })
+    return updated
+
+
+def _parse_iso_utc(raw: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(str(raw).replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return datetime.now(timezone.utc)
+
+
+def _evaluate_retention_locked(
+    workspace: str | Path,
+    vault_root: str | Path,
+    *,
+    keep_days: int | None = None,
+    min_keep_per_project: int | None = None,
+    max_vault_bytes: int | None = None,
+) -> dict:
+    """Compute protected vs eligible-for-deletion backups under strict B05 safety gates."""
+    from .settings import load_settings
+
+    ws = _source_path(workspace)
+    vault = _no_links(_FilePath(vault_root).resolve())
+    _check_no_overlap([('workspace', ws), ('vault', vault)])
+    if not vault.is_dir():
+        raise BackupVaultError('VAULT_OFFLINE')
+
+    # Require confirmed write ownership (blocks foreign vaults immediately).
+    vault_info = initialise_vault(ws, vault, allow_foreign_read=False)
+    vault_id = vault_info['vault_id']
+
+    snapshots_root = vault / 'snapshots'
+    if snapshots_root.exists():
+        try:
+            list(snapshots_root.iterdir())
+        except OSError as exc:
+            raise BackupVaultError('RETENTION_PARTIAL_SCAN') from exc
+
+    policy = dict(load_settings(ws).plc_backup_policy)
+    eff_keep_days = int(policy['keep_days'] if keep_days is None else keep_days)
+    eff_min_keep = max(1, int(policy['min_keep_per_project'] if min_keep_per_project is None else min_keep_per_project))
+    eff_max_bytes = max(0, int(policy['max_vault_bytes'] if max_vault_bytes is None else max_vault_bytes))
+
+    with closing(_connect_db(ws)) as db:
+        journal_status = _check_journal_health(vault, db, vault_id)
+        if journal_status != 'OK':
+            raise BackupVaultError('RETENTION_JOURNAL_UNKNOWN')
+        rows = [
+            _row_to_backup_dict(r)
+            for r in db.execute(
+                'SELECT * FROM backups WHERE vault_id = ? ORDER BY created_utc DESC, backup_id DESC',
+                (vault_id,),
+            ).fetchall()
+        ]
+
+    now_utc = datetime.now(timezone.utc)
+    by_project: dict[str, list[dict]] = {}
+    for row in rows:
+        by_project.setdefault(row['project_id'], []).append(row)
+
+    protected: list[dict] = []
+    unprotected_pool: list[dict] = []
+
+    for pid, proj_rows in by_project.items():
+        verified_rows = [r for r in proj_rows if r['integrity'] == 'VERIFIED']
+        latest_verified_id = verified_rows[0]['backup_id'] if verified_rows else None
+        min_keep_ids = {r['backup_id'] for r in verified_rows[:eff_min_keep]}
+        restored_rows = [r for r in verified_rows if r.get('restore_status', 'NOT_TESTED') != 'NOT_TESTED']
+        latest_restored_id = restored_rows[0]['backup_id'] if restored_rows else None
+
+        for row in proj_rows:
+            reasons: list[str] = []
+            bid = row['backup_id']
+            if row['integrity'] != 'VERIFIED':
+                reasons.append('NON_VERIFIED_DIAGNOSTIC')
+            if row['pinned']:
+                reasons.append('PINNED')
+            if row['is_program_baseline']:
+                reasons.append('PROGRAM_BASELINE')
+            if row['is_params_baseline']:
+                reasons.append('PARAMS_BASELINE')
+            if row['is_mode_baseline']:
+                reasons.append('MODE_BASELINE')
+            if row['incident_locked']:
+                reasons.append('INCIDENT_LOCKED')
+            if _is_reader_active(bid):
+                reasons.append('ACTIVE_READER')
+            if bid == latest_verified_id:
+                reasons.append('LATEST_VERIFIED')
+            if bid == latest_restored_id:
+                reasons.append('LATEST_RESTORE_VERIFIED')
+            if bid in min_keep_ids:
+                reasons.append('MIN_KEEP')
+
+            age_days = max(0.0, (now_utc - _parse_iso_utc(row['created_utc'])).total_seconds() / 86400.0)
+            entry = dict(row, age_days=round(age_days, 2), protection_reasons=reasons)
+            if reasons:
+                protected.append(entry)
+            else:
+                unprotected_pool.append(entry)
+
+    deletable_ids: dict[str, str] = {}
+    if eff_keep_days > 0:
+        for entry in unprotected_pool:
+            if entry['age_days'] > eff_keep_days:
+                deletable_ids[entry['backup_id']] = 'AGE_EXCEEDED'
+
+    protected_bytes = sum(int(r.get('payload_bytes') or 0) for r in protected)
+    total_bytes = sum(int(r.get('payload_bytes') or 0) for r in rows)
+
+    if eff_max_bytes > 0:
+        # Remaining bytes after age-based candidates; prune oldest unprotected until under quota.
+        remaining_bytes = total_bytes - sum(
+            int(r.get('payload_bytes') or 0) for r in unprotected_pool if r['backup_id'] in deletable_ids
+        )
+        if remaining_bytes > eff_max_bytes:
+            oldest_first = sorted(unprotected_pool, key=lambda r: (r['created_utc'], r['backup_id']))
+            for entry in oldest_first:
+                if remaining_bytes <= eff_max_bytes:
+                    break
+                if entry['backup_id'] in deletable_ids:
+                    continue
+                deletable_ids[entry['backup_id']] = 'QUOTA_EXCEEDED'
+                remaining_bytes -= int(entry.get('payload_bytes') or 0)
+
+    deletable: list[dict] = []
+    kept_unprotected: list[dict] = []
+    for entry in unprotected_pool:
+        reason = deletable_ids.get(entry['backup_id'])
+        if reason:
+            deletable.append(dict(entry, delete_reason=reason))
+        else:
+            kept_unprotected.append(entry)
+
+    reclaim_bytes = sum(int(r.get('payload_bytes') or 0) for r in deletable)
+    quota_exceeded_by_protected = bool(eff_max_bytes > 0 and protected_bytes > eff_max_bytes)
+
+    return {
+        'vault_id': vault_id,
+        'vault_root': str(vault),
+        'journal_status': journal_status,
+        'can_execute': bool(deletable),
+        'policy': {
+            'keep_days': eff_keep_days,
+            'min_keep_per_project': eff_min_keep,
+            'max_vault_bytes': eff_max_bytes,
+        },
+        'deletable': deletable,
+        'protected': protected,
+        'kept_unprotected': kept_unprotected,
+        'total_bytes': total_bytes,
+        'protected_bytes': protected_bytes,
+        'reclaim_bytes': reclaim_bytes,
+        'quota_exceeded_by_protected': quota_exceeded_by_protected,
+    }
+
+
+def preview_retention(
+    workspace: str | Path,
+    vault_root: str | Path,
+    *,
+    keep_days: int | None = None,
+    min_keep_per_project: int | None = None,
+    max_vault_bytes: int | None = None,
+) -> dict:
+    """Dry-run preview of retention rules; deletes NOTHING."""
+    with _RETENTION_LOCK:
+        return _evaluate_retention_locked(
+            workspace,
+            vault_root,
+            keep_days=keep_days,
+            min_keep_per_project=min_keep_per_project,
+            max_vault_bytes=max_vault_bytes,
+        )
+
+
+def execute_retention(
+    workspace: str | Path,
+    vault_root: str | Path,
+    *,
+    keep_days: int | None = None,
+    min_keep_per_project: int | None = None,
+    max_vault_bytes: int | None = None,
+    candidate_ids: list[str] | None = None,
+) -> dict:
+    """Execute retention with fresh re-verification of every protection rule right before deletion."""
+    ws = _source_path(workspace)
+    vault = _no_links(_FilePath(vault_root).resolve())
+    snapshots_root = _no_links(vault / 'snapshots')
+
+    with _RETENTION_LOCK:
+        plan = _evaluate_retention_locked(
+            ws,
+            vault,
+            keep_days=keep_days,
+            min_keep_per_project=min_keep_per_project,
+            max_vault_bytes=max_vault_bytes,
+        )
+        deletable_map = {r['backup_id']: r for r in plan['deletable']}
+        protected_ids = {r['backup_id'] for r in plan['protected']}
+
+        requested = list(deletable_map.keys()) if candidate_ids is None else list(candidate_ids)
+        deleted: list[str] = []
+        skipped_now_protected: list[str] = []
+        failed: list[dict] = []
+        reclaimed_bytes = 0
+
+        for bid in requested:
+            if bid in protected_ids or bid not in deletable_map or _is_reader_active(bid):
+                skipped_now_protected.append(bid)
+                continue
+            item = deletable_map[bid]
+            snap_dir = _no_links(_FilePath(item['snapshot_dir']).resolve())
+            if not _paths_overlap(snapshots_root, snap_dir) or snap_dir == snapshots_root:
+                failed.append({'backup_id': bid, 'error': 'BACKUP_PATH_BOUNDARY'})
+                continue
+            try:
+                rel_snap = snap_dir.relative_to(snapshots_root)
+                if len(rel_snap.parts) != 2:
+                    raise BackupVaultError('BACKUP_PATH_BOUNDARY')
+            except ValueError:
+                failed.append({'backup_id': bid, 'error': 'BACKUP_PATH_BOUNDARY'})
+                continue
+
+            try:
+                if snap_dir.exists():
+                    _rmtree_safe(snap_dir)
+                with closing(_connect_db(ws)) as db, db:
+                    db.execute('DELETE FROM backups WHERE backup_id = ?', (bid,))
+                deleted.append(bid)
+                reclaimed_bytes += int(item.get('payload_bytes') or 0)
+                _write_vault_event(vault, {
+                    'schema': EVENT_SCHEMA,
+                    'event_id': uuid.uuid4().hex,
+                    'backup_id': bid,
+                    'event_type': 'RETENTION_DELETED',
+                    'created_utc': _utc_now(),
+                    'payload': {
+                        'delete_reason': item.get('delete_reason', ''),
+                        'payload_bytes': int(item.get('payload_bytes') or 0),
+                    },
+                })
+            except (OSError, ValueError) as exc:
+                failed.append({'backup_id': bid, 'error': str(exc)})
+
+        audit_id = uuid.uuid4().hex
+        decision = {
+            'deleted': deleted,
+            'skipped_now_protected': skipped_now_protected,
+            'failed': failed,
+            'reclaimed_bytes': reclaimed_bytes,
+            'quota_exceeded_by_protected': plan['quota_exceeded_by_protected'],
+        }
+        with closing(_connect_db(ws)) as db, db:
+            db.execute(
+                '''INSERT INTO retention_audit (audit_id, vault_id, created_utc, action, policy_json, decision_json)
+                   VALUES (?, ?, ?, 'EXECUTE', ?, ?)''',
+                (audit_id, plan['vault_id'], _utc_now(), _compact_json(plan['policy']), _compact_json(decision)),
+            )
+
+        return {
+            'audit_id': audit_id,
+            'vault_id': plan['vault_id'],
+            'deleted': deleted,
+            'skipped_now_protected': skipped_now_protected,
+            'failed': failed,
+            'reclaimed_bytes': reclaimed_bytes,
+            'quota_exceeded_by_protected': plan['quota_exceeded_by_protected'],
+        }
+
+
+def list_retention_audit(workspace: str | Path, *, limit: int = 100) -> list[dict]:
+    """Return recent retention audit log entries from local SQLite."""
+    import json
+    ws = _source_path(workspace)
+    with closing(_connect_db(ws)) as db:
+        rows = db.execute(
+            'SELECT * FROM retention_audit ORDER BY created_utc DESC LIMIT ?',
+            (int(limit),),
+        ).fetchall()
+    result = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item['policy'] = json.loads(item.pop('policy_json'))
+            item['decision'] = json.loads(item.pop('decision_json'))
+        except (ValueError, KeyError):
+            pass
+        result.append(item)
+    return result
+
+
+def is_siemens_process_running() -> bool:
+    """Advisory read-only check whether a Siemens engineering IDE process is currently running."""
+    if os.name != 'nt':
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ('dwSize', wintypes.DWORD),
+            ('cntUsage', wintypes.DWORD),
+            ('th32ProcessID', wintypes.DWORD),
+            ('th32DefaultHeapID', ctypes.POINTER(ctypes.c_ulong)),
+            ('th32ModuleID', wintypes.DWORD),
+            ('cntThreads', wintypes.DWORD),
+            ('th32ParentProcessID', wintypes.DWORD),
+            ('pcPriClassBase', ctypes.c_long),
+            ('dwFlags', wintypes.DWORD),
+            ('szExeFile', wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)
+    if snap == ctypes.c_void_p(-1).value:
+        return False
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        if not k32.Process32FirstW(snap, ctypes.byref(entry)):
+            return False
+        while True:
+            if str(entry.szExeFile).lower() in SIEMENS_PROCESS_NAMES:
+                return True
+            if not k32.Process32NextW(snap, ctypes.byref(entry)):
+                break
+        return False
+    finally:
+        k32.CloseHandle(snap)
+
+
+def run_auto_backup_pass(
+    workspace: str | Path,
+    vault_root: str | Path,
+    items: list,
+    *,
+    force: bool = False,
+    siemens_running_probe=None,
+    cancel=None,
+    on_progress=None,
+) -> dict:
+    """Run one safe automatic backup pass respecting policy enablement, Siemens deferral, and quiet period."""
+    from .settings import load_settings
+
+    ws = _source_path(workspace)
+    policy = load_settings(ws).plc_backup_policy
+    if not force and not policy.get('auto_enabled', False):
+        return {
+            'status': 'DISABLED',
+            'created': [],
+            'no_changes': [],
+            'deferred': [],
+            'failed': [],
+        }
+
+    probe = siemens_running_probe if siemens_running_probe is not None else is_siemens_process_running
+    if policy.get('defer_when_siemens_open', True) and probe():
+        return {
+            'status': 'DEFERRED_SIEMENS_RUNNING',
+            'created': [],
+            'no_changes': [],
+            'deferred': [{'reason': 'DEFERRED_SIEMENS_RUNNING'}],
+            'failed': [],
+        }
+
+    quiet_s = int(policy.get('quiet_seconds', 60))
+    created: list[dict] = []
+    no_changes: list[dict] = []
+    deferred: list[dict] = []
+    failed: list[dict] = []
+
+    for raw in items:
+        if cancel is not None and cancel():
+            break
+        if isinstance(raw, dict):
+            src = raw.get('source') or raw.get('path')
+            dname = raw.get('display_name') or raw.get('name')
+            pack_id = raw.get('project_pack_id')
+        else:
+            src = raw
+            dname = None
+            pack_id = None
+        try:
+            resolved = resolve_project_source(src)
+            meta = _scan_container_metadata(resolved['container_root'], single_file=bool(resolved['single_file']), cancel=cancel)
+            age_s = max(0.0, time.time() - (meta['max_mtime_ns'] / 1e9)) if meta['max_mtime_ns'] else 0.0
+            if age_s < float(quiet_s):
+                deferred.append({
+                    'source': str(src),
+                    'display_name': dname or resolved['default_name'],
+                    'reason': 'DEFERRED_QUIET_PERIOD',
+                    'age_seconds': round(age_s, 1),
+                })
+                continue
+            res = create_backup(
+                ws,
+                vault_root,
+                src,
+                display_name=dname,
+                project_pack_id=pack_id,
+                source_origin='auto_scheduled',
+                cancel=cancel,
+                on_progress=on_progress,
+            )
+            if res.get('status') == 'NO_CHANGES':
+                no_changes.append(res)
+            else:
+                created.append(res)
+        except (BackupVaultError, OSError, ValueError) as exc:
+            if str(exc) == 'BACKUP_CANCELLED':
+                break
+            failed.append({'source': str(src), 'display_name': dname or str(src), 'error': str(exc)})
+
+    return {
+        'status': 'COMPLETED',
+        'created': created,
+        'no_changes': no_changes,
+        'deferred': deferred,
+        'failed': failed,
     }
