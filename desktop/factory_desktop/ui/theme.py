@@ -421,6 +421,10 @@ def stylesheet(theme):
     QPushButton#systemTitle:hover {color:%(accent_alt)s;}
     QToolButton#systemExpand {background:%(button)s; border:1px solid %(line)s; border-radius:%(radius_control)spx; color:%(accent_alt)s; padding:0;}
     QPushButton#smallGhost,QPushButton#dangerButton {background:transparent; border:1px solid %(line)s; border-radius:%(radius_control)spx; padding:6px 9px; min-height:14px; font-size:12px; font-weight:600;}
+    QPushButton#smallGhost:hover {background:%(hover)s; border-color:%(accent)s;}
+    QPushButton#smallGhost:pressed,QPushButton#smallGhost:checked {background:%(selected)s; border-color:%(accent)s;}
+    QPushButton#smallGhost:focus {border-color:%(focus)s;}
+    QPushButton#smallGhost:disabled {color:%(muted)s; border-color:%(soft)s; background:transparent;}
     QPushButton#dangerButton {color:%(blocked)s;}
     QPushButton#dangerButton:hover {background:%(hover)s; border-color:%(blocked)s;}
     QPushButton#dangerButton:disabled {color:%(muted)s; border-color:%(soft)s; background:transparent;}
@@ -430,8 +434,13 @@ def stylesheet(theme):
     QFrame#systemProject QLabel,QFrame#systemProject QWidget#transparentContainer,QWidget#kitProjectIcon {background:transparent; border:0;}
     QFrame#systemProject QLabel#kitProjectTitle {font-size:13px; font-weight:600; color:%(kit_text)s;}
     QFrame#systemProject QLabel#kitProjectMeta {font-size:12px; color:%(kit_secondary)s;}
-    QPushButton#kitSecondaryButton {background:%(kit_action)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx; padding:7px 12px; font-size:12px;}
-    QPushButton#kitSecondaryButton:hover,QPushButton#kitSecondaryButton:focus {border-color:%(accent)s;}
+    QPushButton#kitSecondaryButton {background:%(kit_action)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx; padding:7px 12px; font-size:12px; font-weight:600;}
+    QPushButton#kitSecondaryButton[active="true"] {background:%(selected)s; border-color:%(accent)s; color:%(fg)s;}
+    QPushButton#kitSecondaryButton:hover {background:%(hover)s; border-color:%(accent)s;}
+    QPushButton#kitSecondaryButton:pressed,QPushButton#kitSecondaryButton:checked {background:%(selected)s; border-color:%(accent)s;}
+    QPushButton#kitSecondaryButton:focus {border-color:%(focus)s;}
+    QPushButton#kitSecondaryButton:disabled {background:%(side)s; color:%(muted)s; border-color:%(soft)s;}
+    QFrame#shellHeader QPushButton#kitSecondaryButton {padding:5px 10px; min-height:16px;}
     QLabel#kitStatus {background:transparent; font-size:12px; color:%(kit_secondary)s;}
     QLabel#kitStatus[tone="primary"],QLabel#kitStatus[tone="ready"] {color:%(kit_icon)s;}
     QLabel#kitStatus[tone="partial"] {color:%(kit_partial)s;}
@@ -584,9 +593,29 @@ def stylesheet(theme):
     QPushButton#kitCompareAllBtn {background:%(kit_action)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx; color:%(kit_secondary)s; padding:6px 12px; min-height:19px; font-size:12px; font-weight:600;}
     QPushButton#kitCompareAllBtn:hover {border-color:%(accent)s; color:%(kit_text)s;}
     QPushButton#kitCompareAllBtn:checked {background:%(selected)s; border-color:%(accent)s; color:%(fg)s;}
-    QTreeWidget#kitCompareTree {background:%(kit_panel)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
-    QTreeWidget#kitCompareTree::item {min-height:28px; border:0; border-bottom:1px solid %(soft)s; padding:3px 8px;}
-    QPlainTextEdit#kitCompareDiff {background:%(panel)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx; font-family:%(font_mono)s; font-size:12px;}
+    QTreeWidget#kitCompareTree,QTreeWidget#backupFileCompareTree,QTreeWidget#backupEngCompareTree {background:%(kit_panel)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
+    QTreeWidget#kitCompareTree::item,QTreeWidget#backupFileCompareTree::item,QTreeWidget#backupEngCompareTree::item {min-height:28px; border:0; border-bottom:1px solid %(soft)s; padding:3px 8px;}
+    QPlainTextEdit#kitCompareDiff,QPlainTextEdit#backupFileCompareDiff,QPlainTextEdit#backupEngCompareDiff,QPlainTextEdit#backupSbsOld,QPlainTextEdit#backupSbsNew {background:%(panel)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx; font-family:%(font_mono)s; font-size:13px;}
+    QFrame#backupCompactChip[filterCard="true"] {background:%(kit_card)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx;}
+    QFrame#backupCompactChip[filterCard="true"]:hover {border-color:%(accent)s;}
+    QFrame#backupCompactChip[filterCard="true"][active="true"] {background:%(selected)s; border:1px solid %(accent)s;}
+    QFrame#backupCompactChip QLabel#kitMetricValue {background:transparent; color:%(kit_text)s; font-size:15px; font-weight:700;}
+    QFrame#backupCompactChip[filterCard="true"][tone="ready"] QLabel#kitMetricValue {color:%(pill_ready_fg)s;}
+    QFrame#backupCompactChip[filterCard="true"][tone="partial"] QLabel#kitMetricValue {color:%(pill_partial_fg)s;}
+    QFrame#backupCompactChip[filterCard="true"][tone="error"] QLabel#kitMetricValue {color:%(pill_error_fg)s;}
+    QFrame#backupCompactChip[filterCard="true"][tone="running"] QLabel#kitMetricValue {color:%(pill_running_fg)s;}
+    QFrame#backupCompactChip[filterCard="true"][tone="neutral"] QLabel#kitMetricValue {color:%(pill_neutral_fg)s;}
+    QFrame#backupCompactChip QLabel#kitMetricCaption {background:transparent; color:%(kit_secondary)s; font-size:12px;}
+    QLabel#backupSideHeader {background:%(kit_card)s; color:%(kit_secondary)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx; padding:4px 10px; font-size:11px; font-weight:600;}
+    QPushButton#backupSegBtn {background:%(kit_action)s; border:1px solid %(kit_line)s; border-radius:%(radius_control)spx; color:%(kit_secondary)s; padding:4px 9px; min-height:18px; font-size:12px; font-weight:600;}
+    QPushButton#backupSegBtn:hover {border-color:%(accent)s; color:%(kit_text)s;}
+    QPushButton#backupSegBtn:checked {background:%(selected)s; border-color:%(accent)s; color:%(kit_text)s;}
+    QPushButton#backupSegBtn:disabled {color:%(muted)s; border-color:%(soft)s;}
+    QFrame#backupInspectorPanel {background:%(kit_panel)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
+    QFrame#backupInspectorPanel QLabel {background:transparent;}
+    QLabel#backupInspectorTitle {color:%(kit_text)s; background:transparent; font-size:15px; font-weight:700;}
+    QLabel#backupInspectorSub {color:%(kit_secondary)s; background:transparent; font-size:12px;}
+    QLabel#backupSectionCaption {color:%(kit_secondary)s; background:transparent; font-size:11px; font-weight:700; letter-spacing:0.3px;}
     QFrame#kitTiaProperties {background:%(kit_card)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
     QGraphicsView#tiaEvidenceCanvas {background:%(kit_bg)s; border:1px solid %(kit_line)s; border-radius:%(radius_card)spx;}
     QFrame#kitTiaProperties QLabel {background:transparent; border:0;}

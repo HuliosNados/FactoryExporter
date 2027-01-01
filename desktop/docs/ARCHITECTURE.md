@@ -1,6 +1,6 @@
 # Factory Exporter Desktop — архитектура
 
-Обновлено 30.12.2026. Схема описывает исходники. Доступность функций в сборке
+Обновлено 31.12.2026. Схема описывает исходники. Доступность функций в сборке
 и результаты приёмки приведены в [статусе проекта](../../docs/STATUS.md).
 
 ## От проекта Siemens до библиотеки
@@ -39,6 +39,19 @@
   `chat_publication.py` отвечает за публикацию пакета для чата.
 - [MCP-сервер](../../coordinator/mcp_server.py) предоставляет доступ на чтение
   к проверенному снимку. Результаты содержат ссылки на источники в его области.
+  Все операции чтения индекса в MCP оборачиваются в in-memory read-only учёт
+  читателей `pack_index.acquire_index_reader` без записи на диск.
+- **Автообновление поискового индекса (Этап I1):** `coordinator/index_refresh.py`
+  (`IndexRefreshCoordinator`, `resolve_refresh_plan`) выполняет фоновую сборку
+  новых снимков FTS5 в режиме single-flight с окном коалесцирования (60–180 с),
+  контролем свободной ОЗУ, сохранением выбранных редакций PDF / состава
+  `System Pack` и политиками по проектам (`track_latest` / `pinned`, без
+  понижения `COMPLETE → PARTIAL`). Активация выполняется условно и атомарно
+  через `pack_index.activate_index_if_unchanged` с проверкой
+  `(activation.sequence, index_id, selection_version)`, что исключает
+  перезапись ручного выбора пользователя (`A → C` и `A → C → A`).
+  Опциональная автоочистка `pack_index.prune_old_indexes` сохраняет активный
+  снимок, цель отката и все снимки с активными читателями.
 
 ## Сквозная навигация в исходниках после v0.6.1
 
@@ -106,19 +119,20 @@ Classic и конфликтующие таблицы TIA. В таком режи
 MCP читает строки SQLite по очереди и удерживает один граф в памяти сервиса.
 При каждом запросе снимок снова проверяется, включая попадания в кэш.
 
-## Резервные копии проектов (Этапы B1–B2)
+## Резервные копии проектов (Этапы B1–B3)
 
 `coordinator/backup_vault.py` отвечает за создание, проверку, сверку,
 детекцию изменений, пакетное копирование, управление метками, предпросмотр
-и безопасное выполнение ротации архивов закрытых проектов Siemens (отдельно от
-`coordinator/workspace_backup.py`, который сохраняет рабочую область
-приложения).
+и безопасное выполнение ротации, а также изолированную выгрузку RAW из
+опубликованных архивов и файловое сравнение (`files.json`) закрытых проектов
+Siemens (отдельно от `coordinator/workspace_backup.py`, который сохраняет
+рабочую область приложения).
 
 - **Граница хранения:** локальный каталог `workspace/state/backups/vault.sqlite`
-  (таблицы `backups`, `backup_events`, `project_scan_cache`, `retention_audit`)
-  и маркер владельца `workspace/state/backups/owner.json` хранятся только в
-  рабочей области (никогда на SMB/NAS). На целевом носителе хранилища лежат
-  маркер `.factory-exporter-vault.json`, самодостаточные снимки
+  (таблицы `backups`, `backup_events`, `project_scan_cache`, `retention_audit`,
+  `backup_raw_jobs`) и маркер владельца `workspace/state/backups/owner.json`
+  хранятся только в рабочей области (никогда на SMB/NAS). На целевом носителе
+  хранилища лежат маркер `.factory-exporter-vault.json`, самодостаточные снимки
   `snapshots/<project_id>/<backup_id>/{payload.zip,files.json,BACKUP_MANIFEST.json}`
   и неизменяемый журнал событий `events/*.json` с якорем `.journal_head.json`
   для восстановления каталога и обнаружения потери журнала.
@@ -137,9 +151,36 @@ MCP читает строки SQLite по очереди и удерживает
   `vault.sqlite` и без исходного проекта, отклоняя `../`, абсолютные пути,
   NTFS ADS, зарезервированные имена Windows, коллизии регистра, симлинки в ZIP,
   лишние элементы и превышение лимитов.
-- **GUI:** `desktop/factory_desktop/ui/backup_history.py` и действия в шапке /
-  контекстном меню «Проектов» (`window.py`) запускают все операции через `Tasks`
-  вне GUI-потока и отображают статус RAW независимо от целостности архива.
+- **Выгрузка RAW из копии и сравнение (B3):** режимы `copy_only` и `copy_raw`
+  (`queue_backup_raw_export` / `create_backup_with_mode`) извлекают только
+  опубликованный архив во временный каталог `b3_*`, ставят выгрузку в
+  `managed_queue` и очищают временную копию через хук `runner.py` →
+  `backup_vault.on_job_terminal`. Сервис
+  `desktop/factory_desktop/services/backup_compare.py` связывает файловый diff
+  (`files.json`) и инженерный diff (`pack_compare.py`) с явным отображением
+  фактической базы сравнения и пропущенных копий без RAW.
+- **GUI:** `desktop/factory_desktop/ui/compare_widgets.py` задаёт единый
+  компонент сравнения (`RawComparisonPanel`, `DualDiffPane`) для
+  `version_compare.py` (Библиотека) и `backup_history.py` (История копий).
+  Операции резервного копирования выполняются через `Tasks` вне GUI-потока.
+
+## Офлайн-диагностика ПЛК (Этап L0)
+
+- `coordinator/szl_decoder.py` реализует полностью автономный строгий декодер
+  диагностического буфера Siemens S7-300/400 `SZL 0x00A0` / `0x01A0`
+  (`szl-xya0-decoder-v1`): проверяет заголовок SSL/SZL, длину записей (20 Б),
+  заявленное число записей, хвостовые байты и S7 BCD `DATE_AND_TIME`, сохраняя
+  сырые байты, SHA-256 и неизвестные коды событий без догадок.
+- `coordinator/live_snapshots.py` хранит неизменяемые офлайн-снимки
+  `LiveSnapshots/<controller_id>/snapshots/<snapshot_id>/manifest.json`
+  (`factory-live-snapshot-v1`) с атомарным `latest.json`, явной иерархией
+  `ControllerBinding`, раздельным учётом повреждённых банков (`SHA256_MISMATCH`
+  / `MISSING_BANK`) и разрывов нумерации (`SEQUENCE_GAP` / `CORRUPTED_BANK_GAP`)
+  без интерполяции. Модули L0 не выполняют сетевых операций и не зависят от STEP 7.
+- `desktop/factory_desktop/ui/live_diagnostics.py` предоставляет раздел
+  «Диагностика ПЛК» с офлайн-импортом записей, нативным графиком
+  `TimeSeriesChartWidget` (разрыв линий на пропусках и штриховка дефектов) и
+  таблицей событий `SZL xyA0`.
 
 ## Внутренние компоненты Desktop
 

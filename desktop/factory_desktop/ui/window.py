@@ -63,6 +63,7 @@ class ShellSection(IntEnum):
     SETTINGS = 3
     INDEX = 4
     TRANSFER = 5
+    DIAGNOSTICS = 6
 
 
 class SettingsSection(IntEnum):
@@ -104,6 +105,7 @@ class SidebarNavigation(QWidget):
         ShellSection.SETTINGS: 'Настройки и среда',
         ShellSection.INDEX: 'Поисковый индекс',
         ShellSection.TRANSFER: 'Перенос (ZIP)',
+        ShellSection.DIAGNOSTICS: 'Диагностика ПЛК',
     }
 
     def __init__(self):
@@ -120,7 +122,7 @@ class SidebarNavigation(QWidget):
         layout.setSpacing(4)
         self._add_group(layout, 'Выгрузка', (ShellSection.PROJECTS, ShellSection.JOBS))
         self._add_group(layout, 'Инженерная библиотека',
-                        (ShellSection.CATALOGUE, ShellSection.INDEX, ShellSection.TRANSFER))
+                        (ShellSection.CATALOGUE, ShellSection.INDEX, ShellSection.TRANSFER, ShellSection.DIAGNOSTICS))
         layout.addStretch()
         self._add_group(layout, 'Система', (ShellSection.SETTINGS,))
 
@@ -417,6 +419,7 @@ class ExportProgressBar(QProgressBar):
 class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
     snapshot_applied=Signal(object)
     project_scan_event=Signal(object)
+    backup_progress_event=Signal(object)
     language_changed=Signal(str)
     def __init__(self,workspace=None,auto_load=True):
         super().__init__(); self.workspace=Path(workspace or default_workspace()).resolve(); self.automatic_reads=auto_load; self.snapshot={}; self.snapshot_generation=0; self.loading=False; self.progress_loading=False
@@ -427,6 +430,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._classic_history_dirty=False
         self._live_stop_pending=False
         self._backup_running=False
+        self._backup_cancel_event=None
+        self._backup_last_emit=0.0
         self.tasks=Tasks(self); self._close_pending=False; self.tasks.idle.connect(self._finish_close); self.verifications=[]; self.dialogs=[]; self.local_log=[]; self.local_jobs=[]; self.live_jobs=[]
         from factory_desktop.services.project_browser import load_browser_config
         self.browser_config_error=None
@@ -487,7 +492,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.build_overview(); self.build_projects(); self.build_raws(); self.build_jobs(); self.build_checks(); self.build_statistics(); self.build_log(); self.build_settings()
         self.engineering_browser.attach_shell(self.header_layout)
         self.create_backup_button = button('Создать копию', self.create_project_backup)
-        self.create_backup_button.setObjectName('smallGhost')
+        self.create_backup_button.setObjectName('kitSecondaryButton')
         self.create_backup_button.setToolTip('Создать проверяемый архив ZIP64 для выбранного закрытого проекта')
         self.backup_history_button = button('История копий', self.open_backup_history)
         self.backup_history_button.setObjectName('smallGhost')
@@ -661,11 +666,14 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.shell_back.setText(tr('← Назад'))
         self.shell_back.setAccessibleName(tr('Назад в библиотеке'))
         if hasattr(self, 'create_backup_button'):
-            self.create_backup_button.setText(tr('Создать копию'))
-            self.create_backup_button.setToolTip(tr('Создать проверяемый архив ZIP64 для выбранного закрытого проекта'))
+            self._sync_backup_button_state()
         if hasattr(self, 'backup_history_button'):
             self.backup_history_button.setText(tr('История копий'))
             self.backup_history_button.setToolTip(tr('Открыть историю резервных копий проектов и безопасное извлечение'))
+        if hasattr(self, 'backup_cancel_button'):
+            self.backup_cancel_button.setText(tr('Отмена'))
+            self.backup_open_queue_button.setText(tr('Перейти в очередь'))
+            self.backup_open_history_button.setText(tr('История копий'))
         retranslate_widget_tree(self)
         self.update_refresh_button()
         self._refresh_shell_ram()
@@ -851,6 +859,44 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self.project_scan_banner.hide()
         layout.addWidget(self.project_scan_banner)
         self.project_scan_event.connect(self._on_project_scan_event, Qt.ConnectionType.QueuedConnection)
+
+        # Live backup progress & completion strip (visible while creating backups or showing outcome).
+        self.backup_progress_banner = QFrame()
+        self.backup_progress_banner.setObjectName('kitScanBanner')
+        bbar = QHBoxLayout(self.backup_progress_banner)
+        bbar.setContentsMargins(12, 8, 12, 8)
+        bbar.setSpacing(10)
+        self.backup_progress_icon = BusyIcon(size=20)
+        bbar.addWidget(self.backup_progress_icon)
+        self.backup_progress_text = QLabel()
+        self.backup_progress_text.setObjectName('kitScanText')
+        self.backup_progress_text.setWordWrap(True)
+        bbar.addWidget(self.backup_progress_text, 2)
+        self.backup_progress_bar = QProgressBar()
+        self.backup_progress_bar.setObjectName('kitIndexTrack')
+        self.backup_progress_bar.setTextVisible(False)
+        self.backup_progress_bar.setFixedWidth(180)
+        self.backup_progress_bar.setRange(0, 0)
+        bbar.addWidget(self.backup_progress_bar)
+        self.backup_cancel_button = button('Отмена', self._cancel_active_backup)
+        self.backup_cancel_button.setObjectName('smallGhost')
+        bbar.addWidget(self.backup_cancel_button)
+        self.backup_open_queue_button = button('Перейти в очередь', lambda: self.show_page(3))
+        self.backup_open_queue_button.setObjectName('kitSecondaryButton')
+        self.backup_open_queue_button.hide()
+        bbar.addWidget(self.backup_open_queue_button)
+        self.backup_open_history_button = button('История копий', lambda: self.open_backup_history())
+        self.backup_open_history_button.setObjectName('smallGhost')
+        self.backup_open_history_button.hide()
+        bbar.addWidget(self.backup_open_history_button)
+        self.backup_banner_close_button = button('×', self.backup_progress_banner.hide)
+        self.backup_banner_close_button.setObjectName('smallGhost')
+        self.backup_banner_close_button.setFixedWidth(28)
+        self.backup_banner_close_button.hide()
+        bbar.addWidget(self.backup_banner_close_button)
+        self.backup_progress_banner.hide()
+        layout.addWidget(self.backup_progress_banner)
+        self.backup_progress_event.connect(self._on_backup_progress_event, Qt.ConnectionType.QueuedConnection)
         self.project_scan_activity=LoadingIndicator();layout.addWidget(self.project_scan_activity)
         self.classic_catalog_activity=LoadingIndicator();layout.addWidget(self.classic_catalog_activity)
         self.classic_catalog_status=QLabel();self.classic_catalog_status.setObjectName('muted');self.classic_catalog_status.setWordWrap(True)
@@ -1039,15 +1085,139 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             self.log(f'Auto-backup failed: {error}')
 
         self.tasks.start(
-            lambda: backup_vault.run_auto_backup_pass(self.workspace, vault, items),
+            lambda: backup_vault.run_auto_backup_pass(
+                self.workspace,
+                vault,
+                items,
+                destination=self.browser_config.get('destination') or None,
+                tia_mode=(self.tia_mode.currentData() if hasattr(self, 'tia_mode') else None),
+            ),
             _done,
             _fail,
         )
+
+    def _on_backup_raw_queued(self, res):
+        job_id = str((res or {}).get('job_id') or (res or {}).get('raw_job_id') or '')[:8]
+        msg = tr('Выгрузка RAW из копии поставлена в очередь (задание {job_id}).').format(job_id=job_id or '—')
+        self.log(msg)
+        self.statusBar().showMessage(msg, 8000)
+        if self.automatic_reads and hasattr(self, 'refresh_progress'):
+            try:
+                self.refresh_progress()
+            except Exception:
+                pass
+
+    def _sync_backup_button_state(self):
+        """Keep the Create Backup header button clearly styled and reflective of selection/activity."""
+        if not hasattr(self, 'create_backup_button'):
+            return
+        btn = self.create_backup_button
+        checked = self.selected_projects() if hasattr(self, 'project_model') else []
+        current = self.selected_project() if hasattr(self, 'project_table') else None
+        has_target = bool(checked or current)
+        if self._backup_running:
+            btn.setEnabled(False)
+            btn.setText(tr('Копирование…'))
+            active_flag = False
+        else:
+            btn.setEnabled(True)
+            if len(checked) > 1:
+                btn.setText(tr('Создать копии ({count})').format(count=len(checked)))
+            else:
+                btn.setText(tr('Создать копию'))
+            active_flag = has_target
+        btn.setToolTip(tr('Создать проверяемый архив ZIP64 для выбранного закрытого проекта'))
+        if bool(btn.property('active')) != active_flag:
+            btn.setProperty('active', active_flag)
+            style = btn.style()
+            if style is not None:
+                style.unpolish(btn)
+                style.polish(btn)
+            btn.update()
+
+    def _cancel_active_backup(self):
+        ev = getattr(self, '_backup_cancel_event', None)
+        if ev is not None:
+            ev.set()
+        if hasattr(self, 'backup_progress_text'):
+            self.backup_progress_text.setText(tr('Отмена резервного копирования…'))
+        if hasattr(self, 'backup_cancel_button'):
+            self.backup_cancel_button.setEnabled(False)
+
+    def _show_backup_progress_running(self, initial_text: str):
+        if not hasattr(self, 'backup_progress_banner'):
+            return
+        self.backup_progress_icon.show()
+        self.backup_progress_bar.show()
+        self.backup_progress_bar.setRange(0, 0)
+        self.backup_progress_text.setText(initial_text)
+        self.backup_cancel_button.setEnabled(True)
+        self.backup_cancel_button.show()
+        self.backup_open_queue_button.hide()
+        self.backup_open_history_button.hide()
+        self.backup_banner_close_button.hide()
+        self.backup_progress_banner.show()
+
+    def _show_backup_progress_finished(self, summary_text: str, *, show_queue: bool = False, show_history: bool = True):
+        if not hasattr(self, 'backup_progress_banner'):
+            return
+        self.backup_progress_icon.hide()
+        self.backup_progress_bar.hide()
+        self.backup_cancel_button.hide()
+        self.backup_progress_text.setText(summary_text)
+        self.backup_open_queue_button.setVisible(bool(show_queue))
+        self.backup_open_history_button.setVisible(bool(show_history))
+        self.backup_banner_close_button.show()
+        self.backup_progress_banner.show()
+
+    def _on_backup_progress_event(self, payload: dict):
+        if not self._backup_running or not hasattr(self, 'backup_progress_banner'):
+            return
+        stage = str(payload.get('stage') or '')
+        name = str(payload.get('display_name') or '').strip()
+        b_cur = payload.get('batch_current')
+        b_tot = payload.get('batch_total')
+        cur = payload.get('current')
+        tot = payload.get('total')
+
+        prefix = tr('Резервное копирование')
+        if b_cur and b_tot and int(b_tot) > 1:
+            prefix = f'{prefix} [{int(b_cur)} / {int(b_tot)}]'
+        if name:
+            prefix = f'{prefix}: {name}'
+
+        stage_labels = {
+            'batch_item': tr('Подготовка проекта…'),
+            'scan_before': tr('Подсчёт SHA-256 исходника…'),
+            'archive': tr('Упаковка ZIP64'),
+            'verify_zip': tr('Проверка архива ZIP64'),
+            'scan_after': tr('Контрольная проверка исходника…'),
+            'publish': tr('Публикация копии в хранилище…'),
+            'queue_raw': tr('Подготовка RAW из копии…'),
+            'verify': tr('Проверка целостности архива…'),
+            'extract': tr('Извлечение архива для RAW'),
+            'verify_extracted': tr('Контрольная сверка извлечённых файлов…'),
+        }
+        detail = stage_labels.get(stage, str(payload.get('message') or tr('Выполняется…')))
+        if isinstance(cur, int) and isinstance(tot, int) and tot > 0 and stage in ('archive', 'verify_zip', 'extract'):
+            detail = f'{detail} ({cur} / {tot})…'
+            self.backup_progress_bar.setRange(0, tot)
+            self.backup_progress_bar.setValue(min(cur, tot))
+        elif b_cur and b_tot and int(b_tot) > 1:
+            self.backup_progress_bar.setRange(0, int(b_tot))
+            self.backup_progress_bar.setValue(min(int(b_cur) - 1, int(b_tot)))
+        else:
+            self.backup_progress_bar.setRange(0, 0)
+
+        self.backup_progress_text.setText(f'{prefix} · {detail}')
+        self.backup_progress_banner.show()
 
     def create_project_backup(self, *, project=None):
         """Create verified ZIP64 backup(s) for the selected or checked closed project(s)."""
         if self._backup_running:
             return
+        import threading
+        import time as _time
         from coordinator import backup_vault
         from coordinator.settings import load_settings, set_plc_backup_vault
         from factory_desktop.ui.backup_history import format_backup_error
@@ -1059,13 +1229,20 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         if not batch_targets:
             target = project or (checked[0] if checked else None) or self.selected_project()
             if not target or not target.get('path'):
-                self.statusBar().showMessage(tr('Выберите проект в таблице, чтобы создать резервную копию.'), 6000)
+                msg = tr('Выберите проект в таблице, чтобы создать резервную копию.')
+                self.statusBar().showMessage(msg, 6000)
+                self._show_backup_progress_finished(msg, show_queue=False, show_history=False)
                 return
 
         try:
-            vault = load_settings(self.workspace).plc_backup_vault
+            ws_settings = load_settings(self.workspace)
+            vault = ws_settings.plc_backup_vault
+            backup_mode = str(ws_settings.plc_backup_policy.get('backup_mode', 'copy_only'))
         except (OSError, ValueError):
             vault = None
+            backup_mode = 'copy_only'
+        raw_dest = self.browser_config.get('destination') or None
+        tia_mode = self.tia_mode.currentData() if hasattr(self, 'tia_mode') else None
         if vault is None:
             chosen = QFileDialog.getExistingDirectory(
                 self, tr('Выберите папку хранилища резервных копий проектов')
@@ -1081,7 +1258,23 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                 return
 
         self._backup_running = True
-        self.create_backup_button.setEnabled(False)
+        cancel_ev = threading.Event()
+        self._backup_cancel_event = cancel_ev
+        self._backup_last_emit = 0.0
+        self._sync_backup_button_state()
+
+        def _make_progress_cb(default_name: str = ''):
+            def _emit(**ev):
+                now_t = _time.monotonic()
+                stage = ev.get('stage')
+                is_boundary = stage not in ('archive', 'verify_zip', 'extract') or ev.get('current') in (0, ev.get('total'))
+                if not is_boundary and (now_t - self._backup_last_emit) < 0.08:
+                    return
+                self._backup_last_emit = now_t
+                if default_name and not ev.get('display_name'):
+                    ev['display_name'] = default_name
+                self.backup_progress_event.emit(ev)
+            return _emit
 
         if batch_targets:
             items = [
@@ -1091,20 +1284,35 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
                 }
                 for row in batch_targets
             ]
-            self.statusBar().showMessage(
-                tr('Пакетное создание резервных копий ({count})…').format(count=len(items))
-            )
+            start_msg = tr('Пакетное создание резервных копий ({count})…').format(count=len(items))
+            self.statusBar().showMessage(start_msg)
+            self._show_backup_progress_running(start_msg)
 
             def _batch_done(res):
                 self._backup_running = False
-                self.create_backup_button.setEnabled(True)
+                self._backup_cancel_event = None
+                self._sync_backup_button_state()
                 msg = tr('Пакетное копирование завершено · создано: {created} · без изменений: {unchanged} · ошибок: {failed}').format(
                     created=len(res.get('created') or ()),
                     unchanged=len(res.get('no_changes') or ()),
                     failed=len(res.get('failed') or ()),
                 )
+                raw_q = len(res.get('raw_queued') or ())
+                raw_f = len(res.get('raw_failed') or ())
+                if raw_q:
+                    msg += ' · ' + tr('RAW в очереди: {count}').format(count=raw_q)
+                    if self.automatic_reads and hasattr(self, 'refresh_progress'):
+                        try:
+                            self.refresh_progress()
+                        except Exception:
+                            pass
+                if raw_f:
+                    msg += ' · ' + tr('ошибок RAW: {count}').format(count=raw_f)
+                if res.get('cancelled'):
+                    msg = tr('Операция отменена пользователем.') + ' ' + msg
                 self.log(msg)
                 self.statusBar().showMessage(msg, 10000)
+                self._show_backup_progress_finished(msg, show_queue=bool(raw_q), show_history=True)
                 if res.get('failed'):
                     details = '\n'.join(
                         f"• {f.get('display_name')}: {format_backup_error(f.get('error', ''))}"
@@ -1114,15 +1322,25 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
 
             def _batch_fail(error):
                 self._backup_running = False
-                self.create_backup_button.setEnabled(True)
+                self._backup_cancel_event = None
+                self._sync_backup_button_state()
                 msg = format_backup_error(error)
                 self.log(f'Batch backup failed: {error}')
                 self.statusBar().showMessage(msg, 8000)
+                self._show_backup_progress_finished(msg, show_queue=False, show_history=True)
                 QMessageBox.warning(self, tr('Создание резервной копии'), msg)
 
             self.tasks.start(
                 lambda: backup_vault.create_backups_batch(
-                    self.workspace, vault, items, source_origin='manual_batch'
+                    self.workspace,
+                    vault,
+                    items,
+                    source_origin='manual_batch',
+                    mode=backup_mode,
+                    destination=raw_dest,
+                    tia_mode=tia_mode,
+                    cancel=cancel_ev.is_set,
+                    on_progress=_make_progress_cb(),
                 ),
                 _batch_done,
                 _batch_fail,
@@ -1131,36 +1349,63 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
 
         src_path = str(target['path'])
         display_name = str(target.get('display_name') or target.get('name') or Path(src_path).stem)
-        self.statusBar().showMessage(tr('Создание и проверка архива ZIP64…'))
+        start_msg = f"{tr('Резервное копирование')}: {display_name} · {tr('Подсчёт SHA-256 исходника…')}"
+        self.statusBar().showMessage(start_msg)
+        self._show_backup_progress_running(start_msg)
 
         def _done(res):
             self._backup_running = False
-            self.create_backup_button.setEnabled(True)
+            self._backup_cancel_event = None
+            self._sync_backup_button_state()
+            queued_raw = False
             if res.get('status') == 'NO_CHANGES':
                 msg = tr('Изменений не обнаружено — актуальная копия уже сохранена.')
+            elif res.get('raw_job_id') and res.get('raw_status') == 'QUEUED':
+                queued_raw = True
+                msg = tr('Резервная копия создана и проверена; выгрузка RAW из архива поставлена в очередь ({job_id}).').format(
+                    job_id=str(res['raw_job_id'])[:8]
+                )
+                self._on_backup_raw_queued(res)
+            elif res.get('raw_queue_error'):
+                msg = tr('Резервная копия создана и проверена, но постановка RAW в очередь не удалась: {error}').format(
+                    error=format_backup_error(res['raw_queue_error'])
+                )
             else:
                 msg = tr('Резервная копия создана и проверена: {name}').format(name=display_name)
             self.log(msg)
             self.statusBar().showMessage(msg, 8000)
+            self._show_backup_progress_finished(msg, show_queue=queued_raw, show_history=True)
 
         def _fail(error):
             self._backup_running = False
-            self.create_backup_button.setEnabled(True)
+            self._backup_cancel_event = None
+            self._sync_backup_button_state()
             msg = format_backup_error(error)
             self.log(f'Backup failed: {error}')
             self.statusBar().showMessage(msg, 8000)
-            QMessageBox.warning(self, tr('Создание резервной копии'), msg)
+            self._show_backup_progress_finished(msg, show_queue=False, show_history=True)
+            if 'BACKUP_CANCELLED' not in str(error):
+                QMessageBox.warning(self, tr('Создание резервной копии'), msg)
 
         self.tasks.start(
-            lambda: backup_vault.create_backup(
-                self.workspace, vault, src_path, display_name=display_name, source_origin='manual_1click'
+            lambda: backup_vault.create_backup_with_mode(
+                self.workspace,
+                vault,
+                src_path,
+                display_name=display_name,
+                source_origin='manual_1click',
+                mode=backup_mode,
+                destination=raw_dest,
+                tia_mode=tia_mode,
+                cancel=cancel_ev.is_set,
+                on_progress=_make_progress_cb(display_name),
             ),
             _done,
             _fail,
         )
 
     def open_backup_history(self, *, project=None):
-        """Open the PLC project backup history and safe extraction dialog."""
+        """Open the PLC project backup history, RAW export, comparison, and safe extraction dialog."""
         from factory_desktop.ui.backup_history import ProjectBackupHistoryDialog
 
         dlg = ProjectBackupHistoryDialog(
@@ -1168,6 +1413,9 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             parent=self,
             initial_project=project or self.selected_project(),
             tasks=self.tasks,
+            destination=self.browser_config.get('destination') or None,
+            tia_mode=(self.tia_mode.currentData() if hasattr(self, 'tia_mode') else None),
+            on_raw_queued=self._on_backup_raw_queued,
         )
         dlg.exec()
 
@@ -1363,6 +1611,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         scope = self.starter_scope.currentData()
         self.export_filtered_button.setEnabled(
             bool(can_read_com) or any(not self._scoped_project_issue(project, scope) for project in visible))
+        self._sync_backup_button_state()
 
     def build_raws(self):
         from factory_desktop.ui.engineering_browser import EngineeringBrowser
@@ -2103,6 +2352,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
             ShellSection.CATALOGUE: browser.show_catalogue,
             ShellSection.INDEX: browser.show_library_index,
             ShellSection.TRANSFER: browser.show_transfer,
+            ShellSection.DIAGNOSTICS: browser.show_live_diagnostics,
         }.get(index)
         if jump is not None:
             jump()
@@ -2175,7 +2425,7 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         browser = self.engineering_browser
         visible = self.pages.currentIndex() == 2
         page = browser.stack.currentWidget()
-        top_level = page in (browser.catalogue, browser.index_browser, browser.transfer)
+        top_level = page in (browser.catalogue, browser.index_browser, browser.transfer, browser.live_diagnostics)
         self.shell_back.setVisible(visible and not top_level)
         browser.storage_menu_button.setVisible(visible)
         browser.tools.setVisible(visible and page is browser.raw_browser and browser._current_system is None)
@@ -2201,6 +2451,9 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         elif page is browser.transfer:
             section = ShellSection.TRANSFER
             title = tr('Перенос пакетов')
+        elif page is browser.live_diagnostics:
+            section = ShellSection.DIAGNOSTICS
+            title = tr(self.nav.labels[section])
         else:
             title = tr(self.nav.labels[section])
         self._select_sidebar(section)
@@ -2944,6 +3197,8 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._classic_history_dirty=True
         self._raw_tree_dirty=True
         if self.pages.currentIndex()==2 or requested:self.load_raw_tree()
+        if hasattr(browser, 'notify_index_library_changed'):
+            browser.notify_index_library_changed('export_completed')
         return True
     def render_progress(self,progress):
         if progress.get('managed'):
@@ -3876,6 +4131,10 @@ class MainWindow(SourceManagementMixin,JobsMixin,QMainWindow):
         self._set_classic_catalog_activity(False)
         self.timer.stop()
         self.shell_ram_timer.stop()
+        if hasattr(self, 'engineering_browser') and hasattr(self.engineering_browser, '_index_refresh_timer'):
+            self.engineering_browser._index_refresh_timer.stop()
+            if hasattr(self.engineering_browser, '_index_refresher'):
+                self.engineering_browser._index_refresher.cancel_active()
         for dialog in self.dialogs:dialog.close()
         children_busy=any(dialog.tasks.active for dialog in self.dialogs)
         if self.tasks.active or children_busy:

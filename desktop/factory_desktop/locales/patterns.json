@@ -2978,5 +2978,110 @@
     "de": "Stapelsicherung abgeschlossen · erstellt: {0} · unverändert: {1} · Fehler: {2}",
     "zh": "批量备份完成 · 已创建：{0} · 无更改：{1} · 错误：{2}",
     "es": "Copia en lote completada · creadas: {0} · sin cambios: {1} · errores: {2}"
+  },
+  {
+    "regex": "^Файлы \\(files\\.json\\): (.+) → (.+)$",
+    "en": "Files (files.json): {0} → {1}",
+    "de": "Dateien (files.json): {0} → {1}",
+    "zh": "文件（files.json）：{0} → {1}",
+    "es": "Archivos (files.json): {0} → {1}"
+  },
+  {
+    "regex": "^Инженерные объекты \\(RAW\\): (.+) → (.+)$",
+    "en": "Engineering objects (RAW): {0} → {1}",
+    "de": "Engineering-Objekte (RAW): {0} → {1}",
+    "zh": "工程对象（RAW）：{0} → {1}",
+    "es": "Objetos de ingeniería (RAW): {0} → {1}"
+  },
+  {
+    "regex": "^Внимание: у выбранной базовой копии нет RAW — показана ближайшая предыдущая копия с RAW \\((.+)\\)\\. Пропущено копий без RAW: (\\d+)\\.$",
+    "en": "Notice: the selected baseline backup has no RAW — showing the nearest earlier backup with RAW ({0}). Backups skipped without RAW: {1}.",
+    "de": "Hinweis: Die gewählte Basissicherung hat kein RAW — es wird die nächste frühere Sicherung mit RAW ({0}) gezeigt. Übersprungene Sicherungen ohne RAW: {1}.",
+    "zh": "注意：所选基准备份没有 RAW——已显示最近一份带 RAW 的早期备份（{0}）。跳过的无 RAW 备份数：{1}。",
+    "es": "Aviso: la copia base seleccionada no tiene RAW; se muestra la copia anterior más cercana con RAW ({0}). Copias omitidas sin RAW: {1}."
+  },
+  {
+    "regex": "^Пропущено промежуточных копий без RAW \\(copy_only / ошибка RAW\\): (\\d+)\\.$",
+    "en": "Intermediate backups without RAW skipped (copy_only / RAW error): {0}.",
+    "de": "Übersprungene Zwischensicherungen ohne RAW (copy_only / RAW-Fehler): {0}.",
+    "zh": "已跳过无 RAW 的中间备份（copy_only / RAW 错误）：{0}。",
+    "es": "Copias intermedias sin RAW omitidas (copy_only / error RAW): {0}."
+  },
+  {
+    "regex": "^У выбранной базовой копии нет RAW; инженерные отличия показаны от ближайшей предыдущей копии с RAW \\((.+)\\)\\.$",
+    "en": "The selected baseline backup has no RAW; engineering differences are shown from the nearest earlier backup with RAW ({0}).",
+    "de": "Die gewählte Basissicherung hat kein RAW; Engineering-Unterschiede werden ab der nächsten früheren Sicherung mit RAW ({0}) angezeigt.",
+    "zh": "所选基准备份没有 RAW；工程差异已从最近一份含 RAW 的早期备份（{0}）展示。",
+    "es": "La copia base seleccionada no tiene RAW; las diferencias de ingeniería se muestran desde la copia anterior más cercana con RAW ({0})."
+  },
+  {
+    "regex": "^Исключено профилем Compact: (\\d+) \\(дубли тегов, графика, циклы — не считаются удалением\\)\\.$",
+    "en": "Excluded by Compact profile: {0} (duplicate tags, graphics, cycles — not counted as deletions).",
+    "de": "Durch Compact-Profil ausgeschlossen: {0} (doppelte Variablen, Grafiken, Zyklen — gelten nicht als Löschung).",
+    "zh": "Compact 配置已排除：{0}（重复变量、图形、周期——不视为删除）。",
+    "es": "Excluidos por el perfil Compact: {0} (etiquetas duplicadas, gráficos, ciclos — no se consideran eliminaciones)."
+  },
+  {
+    "regex": "^Выгрузка RAW из копии поставлена в очередь \\(задание ([^)]+)\\)\\. Запустите очередь выгрузки и затем обновите сравнение\\.$",
+    "en": "RAW export from backup queued (job {0}). Start the export queue and then refresh the comparison.",
+    "de": "RAW-Export aus Sicherung eingereiht (Auftrag {0}). Starten Sie die Export-Warteschlange und aktualisieren Sie den Vergleich.",
+    "zh": "已将从备份导出 RAW 加入队列（任务 {0}）。启动导出队列后刷新对比。",
+    "es": "Exportación RAW desde la copia puesta en cola (tarea {0}). Inicie la cola de exportación y luego actualice la comparación."
+  },
+  {
+    "regex": "^Выгрузка RAW из копии поставлена в очередь \\(задание ([^)]+)\\)\\. Исходный проект не читался\\.$",
+    "en": "RAW export from backup queued (job {0}). The original project was not read.",
+    "de": "RAW-Export aus Sicherung eingereiht (Auftrag {0}). Das Originalprojekt wurde nicht gelesen.",
+    "zh": "已将从备份导出 RAW 加入队列（任务 {0}）。未读取原始工作项目。",
+    "es": "Exportación RAW desde la copia puesta en cola (tarea {0}). No se leyó el proyecto original."
+  },
+  {
+    "regex": "^Выгрузка RAW из копии поставлена в очередь \\(задание ([^)]+)\\)\\.$",
+    "en": "RAW export from backup queued (job {0}).",
+    "de": "RAW-Export aus Sicherung eingereiht (Auftrag {0}).",
+    "zh": "已将从备份导出 RAW 加入队列（任务 {0}）。",
+    "es": "Exportación RAW desde copia puesta en cola (tarea {0})."
+  },
+  {
+    "regex": "^Резервная копия создана и проверена; выгрузка RAW из архива поставлена в очередь \\(([^)]+)\\)\\.$",
+    "en": "Backup created and verified; RAW export from archive queued ({0}).",
+    "de": "Sicherung erstellt und geprüft; RAW-Export aus dem Archiv eingereiht ({0}).",
+    "zh": "备份已创建并校验；已将从归档导出 RAW 加入队列（{0}）。",
+    "es": "Copia creada y verificada; exportación RAW desde el archivo puesta en cola ({0})."
+  },
+  {
+    "regex": "^Резервная копия создана и проверена, но постановка RAW в очередь не удалась: (.+)$",
+    "en": "Backup created and verified, but queueing RAW export failed: {0}",
+    "de": "Sicherung erstellt und geprüft, aber das Einreihen des RAW-Exports ist fehlgeschlagen: {0}",
+    "zh": "备份已创建并校验，但将 RAW 导出加入队列失败：{0}",
+    "es": "Copia creada y verificada, pero falló el envío de RAW a la cola: {0}"
+  },
+  {
+    "regex": "^Не удалось загрузить сохранённый RAW для инженерного сравнения: (.+)$",
+    "en": "Failed to load saved RAW for engineering comparison: {0}",
+    "de": "Gespeichertes RAW konnte für den Engineering-Vergleich nicht geladen werden: {0}",
+    "zh": "无法加载已保存的 RAW 以进行工程对比：{0}",
+    "es": "No se pudo cargar el RAW guardado para la comparación de ingeniería: {0}"
+  },
+  {
+    "regex": "^RAW в очереди: (\\d+)$",
+    "en": "RAW queued: {0}",
+    "de": "RAW in Warteschlange: {0}",
+    "zh": "排队 RAW：{0}",
+    "es": "RAW en cola: {0}"
+  },
+  {
+    "regex": "^Создать копии \\((\\d+)\\)$",
+    "en": "Create Backups ({0})",
+    "de": "Sicherungen erstellen ({0})",
+    "zh": "创建备份（{0}）",
+    "es": "Crear copias ({0})"
+  },
+  {
+    "regex": "^ошибок RAW: (\\d+)$",
+    "en": "RAW errors: {0}",
+    "de": "RAW-Fehler: {0}",
+    "zh": "RAW 错误：{0}",
+    "es": "errores RAW: {0}"
   }
 ]

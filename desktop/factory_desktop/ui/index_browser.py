@@ -7,8 +7,8 @@ import time
 from pathlib import PurePosixPath
 from PySide6.QtCore import QEvent, QSignalBlocker, Signal, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QTextCursor
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
-    QLineEdit, QTreeWidget, QTreeWidgetItem, QPlainTextEdit, QSplitter,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QHeaderView, QLabel, QComboBox,
+    QLineEdit, QSpinBox, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem, QPlainTextEdit, QSplitter,
     QProgressBar, QMessageBox, QPushButton, QFrame, QStackedWidget, QMenu, QDialog, QDialogButtonBox, QScrollArea, QSizePolicy, QLayout)
 from factory_desktop.i18n import tr
 from .motion import MotionButton
@@ -50,16 +50,193 @@ class _CompactStatus(QLabel):
             self._elide()
 
 
+class IndexAutoRefreshDialog(QDialog):
+    """Stage I1 dialog: configure coalesced background FTS5 index auto-refresh and per-project policies."""
+
+    def __init__(self, workspace, projects=(), parent=None):
+        super().__init__(parent)
+        from pathlib import Path
+        from coordinator.settings import load_settings
+        self.workspace = Path(workspace).resolve()
+        self._projects = list(projects or ())
+        policy = load_settings(self.workspace).index_refresh_policy
+
+        self.setObjectName('indexAutoRefreshDialog')
+        self.setWindowTitle(tr('Автообновление поискового индекса'))
+        self.setMinimumSize(720, 600)
+        self.resize(780, 680)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
+
+        # General auto-refresh card
+        gen_card = QFrame()
+        gen_card.setObjectName('card')
+        gl = QVBoxLayout(gen_card)
+        gl.setContentsMargins(12, 10, 12, 10)
+        gl.setSpacing(8)
+
+        self.auto_enabled_check = QCheckBox(tr('Включить фоновое автообновление поискового индекса'))
+        self.auto_enabled_check.setChecked(bool(policy.get('auto_enabled', False)))
+        gl.addWidget(self.auto_enabled_check)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(0, 0)
+        grid.setColumnStretch(1, 1)
+
+        grid.addWidget(QLabel(tr('Окно объединения изменений (сек., 60–180):')), 0, 0)
+        self.coalesce_spin = QSpinBox()
+        self.coalesce_spin.setRange(60, 180)
+        self.coalesce_spin.setSingleStep(15)
+        self.coalesce_spin.setValue(int(policy.get('coalesce_seconds', 90)))
+        grid.addWidget(self.coalesce_spin, 0, 1)
+
+        grid.addWidget(QLabel(tr('Политика версий по умолчанию:')), 1, 0)
+        self.default_policy_combo = QComboBox()
+        self.default_policy_combo.setMinimumWidth(320)
+        self.default_policy_combo.addItem(tr('Отслеживать свежую проверенную версию'), 'track_latest')
+        self.default_policy_combo.addItem(tr('Фиксировать выбранную версию'), 'pinned')
+        idx = self.default_policy_combo.findData(str(policy.get('default_project_policy', 'track_latest')))
+        self.default_policy_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        grid.addWidget(self.default_policy_combo, 1, 1)
+
+        grid.addWidget(QLabel(tr('Минимальный запас свободной ОЗУ (МиБ):')), 2, 0)
+        self.min_ram_spin = QSpinBox()
+        self.min_ram_spin.setRange(256, 65536)
+        self.min_ram_spin.setSingleStep(256)
+        self.min_ram_spin.setValue(int(policy.get('min_free_ram_mb', 1536)))
+        grid.addWidget(self.min_ram_spin, 2, 1)
+        gl.addLayout(grid)
+
+        self.allow_partial_check = QCheckBox(tr('Разрешить замену полной версии частичной (PARTIAL)'))
+        self.allow_partial_check.setChecked(bool(policy.get('allow_partial_replace', False)))
+        gl.addWidget(self.allow_partial_check)
+
+        self.include_new_check = QCheckBox(tr('Добавлять новые проекты каталога при автообновлении'))
+        self.include_new_check.setChecked(bool(policy.get('include_new_projects', False)))
+        gl.addWidget(self.include_new_check)
+
+        safety_hint = QLabel(
+            tr('Выбранные редакции PDF и состав систем сохраняются. Если во время сборки снимок переключён вручную, автоактивация не перетирает выбор пользователя.')
+        )
+        safety_hint.setObjectName('muted')
+        safety_hint.setWordWrap(True)
+        gl.addWidget(safety_hint)
+        root.addWidget(gen_card)
+
+        # Safe pruning card
+        prune_card = QFrame()
+        prune_card.setObjectName('card')
+        pl = QVBoxLayout(prune_card)
+        pl.setContentsMargins(12, 10, 12, 10)
+        pl.setSpacing(6)
+        self.auto_prune_check = QCheckBox(tr('Автоочистка старых неактивных снимков (без активных читателей)'))
+        self.auto_prune_check.setChecked(bool(policy.get('auto_prune', False)))
+        pl.addWidget(self.auto_prune_check)
+        keep_row = QHBoxLayout()
+        keep_row.setContentsMargins(24, 0, 0, 0)
+        keep_row.setSpacing(10)
+        keep_row.addWidget(QLabel(tr('Хранить снимков:')))
+        self.keep_snapshots_spin = QSpinBox()
+        self.keep_snapshots_spin.setRange(2, 100)
+        self.keep_snapshots_spin.setFixedWidth(96)
+        self.keep_snapshots_spin.setValue(int(policy.get('keep_snapshots', 3)))
+        keep_row.addWidget(self.keep_snapshots_spin)
+        keep_row.addStretch()
+        pl.addLayout(keep_row)
+        root.addWidget(prune_card)
+
+        # Per-project policy table
+        proj_lbl = QLabel(tr('Политика по проектам (зафиксированная версия или отслеживание свежей):'))
+        root.addWidget(proj_lbl)
+        self.project_table = QTableWidget(0, 3, self)
+        self.project_table.setObjectName('indexPolicyTable')
+        self.project_table.setMinimumHeight(180)
+        self.project_table.setHorizontalHeaderLabels([tr('Проект'), tr('Среда'), tr('Политика версии')])
+        self.project_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.project_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.project_table.setShowGrid(False)
+        self.project_table.verticalHeader().hide()
+        self.project_table.verticalHeader().setDefaultSectionSize(38)
+        hdr = self.project_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.project_table.setColumnWidth(2, 236)
+
+        saved_map = dict(policy.get('project_policies') or {})
+        self._project_combos: dict[str, QComboBox] = {}
+        sorted_projs = sorted(self._projects, key=lambda p: natural_key(str(p.get('display_name') or '')))
+        self.project_table.setRowCount(len(sorted_projs))
+        for r_idx, proj in enumerate(sorted_projs):
+            pid = str(proj.get('project_pack_id') or '')
+            self.project_table.setItem(r_idx, 0, QTableWidgetItem(str(proj.get('display_name') or pid)))
+            self.project_table.setItem(r_idx, 1, QTableWidgetItem(str(proj.get('environment') or '')))
+            combo = QComboBox()
+            combo.setMinimumWidth(220)
+            combo.addItem(tr('По умолчанию'), '')
+            combo.addItem(tr('Отслеживать свежую'), 'track_latest')
+            combo.addItem(tr('Зафиксированная версия'), 'pinned')
+            cur_val = saved_map.get(pid, '')
+            c_idx = combo.findData(cur_val)
+            combo.setCurrentIndex(c_idx if c_idx >= 0 else 0)
+            self._project_combos[pid] = combo
+            self.project_table.setCellWidget(r_idx, 2, combo)
+        root.addWidget(self.project_table, 1)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        cancel_btn = MotionButton(tr('Отмена'))
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = MotionButton(tr('Сохранить правила'))
+        save_btn.setObjectName('primaryButton')
+        save_btn.clicked.connect(self._save)
+        btns.addWidget(cancel_btn)
+        btns.addWidget(save_btn)
+        root.addLayout(btns)
+
+    def _save(self):
+        from coordinator.settings import set_index_refresh_policy
+        proj_map = {}
+        for pid, combo in self._project_combos.items():
+            val = str(combo.currentData() or '')
+            if pid and val in ('track_latest', 'pinned'):
+                proj_map[pid] = val
+        try:
+            set_index_refresh_policy(self.workspace, {
+                'auto_enabled': self.auto_enabled_check.isChecked(),
+                'coalesce_seconds': int(self.coalesce_spin.value()),
+                'default_project_policy': str(self.default_policy_combo.currentData() or 'track_latest'),
+                'allow_partial_replace': self.allow_partial_check.isChecked(),
+                'include_new_projects': self.include_new_check.isChecked(),
+                'min_free_ram_mb': int(self.min_ram_spin.value()),
+                'auto_prune': self.auto_prune_check.isChecked(),
+                'keep_snapshots': int(self.keep_snapshots_spin.value()),
+                'project_policies': proj_map,
+            })
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr('Автообновление поискового индекса'), str(exc))
+            return
+        self.accept()
+
+
 class IndexBrowser(QWidget):
     source_requested = Signal(dict)
     choose_sources_requested = Signal()
+    auto_refresh_requested = Signal()
+    auto_refresh_cancel_requested = Signal()
+    auto_refresh_policy_changed = Signal()
     progress = Signal(dict)
 
     def __init__(self, tasks, catalog, selections, objects, parent=None,
-                 prepare_catalog=None, selection_snapshot=None):
+                 prepare_catalog=None, selection_snapshot=None, workspace=None):
         super().__init__(parent)
         self.tasks=tasks; self.catalog=catalog; self.write_catalog=prepare_catalog or catalog
         self.selections=selections; self.objects=objects; self.selection_snapshot=selection_snapshot
+        self.workspace=workspace
         self._cancel=threading.Event(); self._request=0; self._preview_request=0; self._busy=False
         self.page_size=100; self._manifest=None; self._view_catalog=None
         self._query=''; self._projects={}; self._project_items={}; self._dates={}
@@ -68,6 +245,37 @@ class IndexBrowser(QWidget):
         layout=QVBoxLayout(self); layout.setContentsMargins(0,0,0,0); layout.setSpacing(10)
         self._create_build_dialog()
         layout.addWidget(self._create_snapshot_header())
+        # Stage I1 auto-refresh live status banner (hidden when IDLE so compact header invariant stays intact)
+        self.auto_refresh_banner = QFrame()
+        self.auto_refresh_banner.setObjectName('kitIndexPanel')
+        ar_row = QHBoxLayout(self.auto_refresh_banner)
+        ar_row.setContentsMargins(12, 6, 12, 6)
+        ar_row.setSpacing(8)
+        self.auto_refresh_pill = QLabel(tr('Ожидает индексации'))
+        self.auto_refresh_pill.setObjectName('statusPill')
+        self.auto_refresh_pill.setProperty('tone', 'neutral')
+        ar_row.addWidget(self.auto_refresh_pill)
+        self.auto_refresh_label = QLabel('')
+        self.auto_refresh_label.setObjectName('selectionSummary')
+        self.auto_refresh_label.setWordWrap(True)
+        ar_row.addWidget(self.auto_refresh_label, 1)
+        self.auto_refresh_run_button = MotionButton(tr('Обновить сейчас'))
+        self.auto_refresh_run_button.setObjectName('kitSecondaryButton')
+        self.auto_refresh_run_button.clicked.connect(self.auto_refresh_requested.emit)
+        ar_row.addWidget(self.auto_refresh_run_button)
+        self.auto_refresh_cancel_button = MotionButton(tr('Отмена'))
+        self.auto_refresh_cancel_button.setObjectName('smallGhost')
+        self.auto_refresh_cancel_button.clicked.connect(self.auto_refresh_cancel_requested.emit)
+        ar_row.addWidget(self.auto_refresh_cancel_button)
+        self.auto_refresh_dismiss_button = MotionButton('×')
+        self.auto_refresh_dismiss_button.setObjectName('smallGhost')
+        self.auto_refresh_dismiss_button.setFixedWidth(28)
+        self.auto_refresh_dismiss_button.setToolTip(tr('Скрыть уведомление'))
+        self.auto_refresh_dismiss_button.clicked.connect(self.auto_refresh_banner.hide)
+        self.auto_refresh_dismiss_button.hide()
+        ar_row.addWidget(self.auto_refresh_dismiss_button)
+        self.auto_refresh_banner.hide()
+        layout.addWidget(self.auto_refresh_banner)
         self.build_panel=QFrame();self.build_panel.setObjectName('kitIndexPanel');bar=QVBoxLayout(self.build_panel);bar.setContentsMargins(13,10,13,10);bar.setSpacing(6)
         head=QHBoxLayout();head.addWidget(BusyIcon());self.operation_title=QLabel('Построение новой версии индекса');self.operation_title.setObjectName('kitIndexTitle');head.addWidget(self.operation_title,1);self.elapsed=QLabel('00:00');self.elapsed.setObjectName('selectionSummary');head.addWidget(self.elapsed)
         self.progress_toggle=MotionButton('Подробности');self.progress_toggle.setObjectName('kitSecondaryButton');self.progress_toggle.clicked.connect(lambda:self._set_progress_expanded(not self._progress_expanded));head.addWidget(self.progress_toggle)
@@ -178,11 +386,107 @@ class IndexBrowser(QWidget):
         find = MotionButton('Найти')
         find.clicked.connect(self.find)
         search_row.addWidget(find)
+        self.auto_refresh_button = MotionButton(tr('Авто…'))
+        self.auto_refresh_button.setObjectName('smallGhost')
+        self.auto_refresh_button.setToolTip(tr('Настройка автообновления поискового индекса и политик версий'))
+        self.auto_refresh_button.clicked.connect(self.open_auto_refresh_policy)
+        self.auto_refresh_button.setVisible(self.workspace is not None)
+        self._sync_auto_refresh_button()
+        search_row.addWidget(self.auto_refresh_button)
         self.status = _CompactStatus()
         self.status.setText('Снимков пока нет. Соберите новый снимок.')
         search_row.addWidget(self.status, 2)
         layout.addLayout(search_row)
         return header
+
+    def _sync_auto_refresh_button(self):
+        if self.workspace is None or not hasattr(self, 'auto_refresh_button'):
+            return
+        from coordinator.settings import load_settings
+        try:
+            enabled = bool(load_settings(self.workspace).index_refresh_policy.get('auto_enabled', False))
+        except (OSError, ValueError):
+            enabled = False
+        self.auto_refresh_button.setText(tr('Авто: вкл.') if enabled else tr('Авто…'))
+        self.auto_refresh_button.setProperty('active', enabled)
+        style = self.auto_refresh_button.style()
+        if style is not None:
+            style.unpolish(self.auto_refresh_button)
+            style.polish(self.auto_refresh_button)
+
+    def open_auto_refresh_policy(self):
+        """Open the Stage I1 background index auto-refresh policy dialog."""
+        if self.workspace is None:
+            return
+        projects = []
+        try:
+            cat = self.catalog()
+            if cat is not None:
+                projects = cat.list_projects()
+        except (OSError, ValueError):
+            projects = []
+        dlg = IndexAutoRefreshDialog(self.workspace, projects=projects, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._sync_auto_refresh_button()
+            self.auto_refresh_policy_changed.emit()
+
+    def update_auto_refresh_status(self, snap: dict):
+        """Reflect live Stage I1 background index refresh status without altering compact header height when idle."""
+        from coordinator import index_refresh as ir
+        st = str((snap or {}).get('status') or ir.STATUS_IDLE)
+        if st == ir.STATUS_IDLE:
+            self.auto_refresh_banner.hide()
+            return
+        labels = {
+            ir.STATUS_PENDING: (tr('Ожидает индексации'), 'partial'),
+            ir.STATUS_DEFERRED_LOW_RAM: (tr('Отложено (мало ОЗУ)'), 'partial'),
+            ir.STATUS_BUILDING: (tr('Сборка'), 'running'),
+            ir.STATUS_READY: (tr('Доступно'), 'ready'),
+            ir.STATUS_SKIPPED_MANUAL_OVERRIDE: (tr('Ручной выбор сохранён'), 'partial'),
+            ir.STATUS_FAILED: (tr('Ошибка'), 'error'),
+            ir.STATUS_CANCELLED: (tr('Отменено'), 'neutral'),
+        }
+        pill_text, tone = labels.get(st, (tr('Доступно'), 'neutral'))
+        self.auto_refresh_pill.setText(pill_text)
+        if self.auto_refresh_pill.property('tone') != tone:
+            self.auto_refresh_pill.setProperty('tone', tone)
+            style = self.auto_refresh_pill.style()
+            if style is not None:
+                style.unpolish(self.auto_refresh_pill)
+                style.polish(self.auto_refresh_pill)
+        prog = snap.get('progress') or {}
+        if st == ir.STATUS_PENDING:
+            due = int(round(float(snap.get('due_in_seconds') or 0)))
+            detail = tr('Фоновое обновление индекса запланировано (через {seconds} с).').format(seconds=due)
+        elif st == ir.STATUS_BUILDING:
+            done = prog.get('processed', 0)
+            tot = prog.get('total', 0)
+            detail = (
+                tr('Фоновая сборка индекса: {done} / {total} · действующий снимок доступен для поиска и MCP.').format(done=done, total=tot)
+                if tot else tr('Фоновая сборка индекса… действующий снимок остаётся доступен.')
+            )
+        elif st == ir.STATUS_DEFERRED_LOW_RAM:
+            detail = tr('Фоновая индексация отложена из-за нехватки свободной ОЗУ. Действующий индекс работает.')
+        elif st == ir.STATUS_SKIPPED_MANUAL_OVERRIDE:
+            detail = tr('Новый снимок собран, но ручное переключение индекса пользователем сохранено.')
+        elif st == ir.STATUS_FAILED:
+            detail = tr('Ошибка фонового обновления индекса (действующий индекс сохранён): {error}').format(
+                error=str(snap.get('last_error') or '—')[:240]
+            )
+        elif st == ir.STATUS_READY:
+            res = snap.get('last_result') or {}
+            detail = tr('Поисковый индекс обновлён и активирован ({count} объектов).').format(
+                count=int(res.get('object_count') or 0)
+            )
+        else:
+            detail = tr('Фоновое обновление индекса отменено. Действующий индекс сохранён.')
+        self.auto_refresh_label.setText(detail)
+        self.auto_refresh_run_button.setVisible(st in (ir.STATUS_PENDING, ir.STATUS_DEFERRED_LOW_RAM, ir.STATUS_FAILED))
+        self.auto_refresh_cancel_button.setVisible(st == ir.STATUS_BUILDING)
+        self.auto_refresh_dismiss_button.setVisible(
+            st in (ir.STATUS_READY, ir.STATUS_SKIPPED_MANUAL_OVERRIDE, ir.STATUS_FAILED, ir.STATUS_CANCELLED)
+        )
+        self.auto_refresh_banner.show()
 
     def _create_build_dialog(self):
         """Keep the source selection and its live counts in a separate window-modal dialog."""

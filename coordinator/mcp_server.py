@@ -502,14 +502,17 @@ class FactoryExporterService:
         systems = catalog.list_systems()
         documents = docs.list_documents()
         indexes = pack_index.list_indexes(catalog)
-        active = pack_index.get_active_index(catalog)
+        active_state = pack_index.get_active_index_state(catalog)
+        active = active_state['manifest']
         active_id = active['index_id'] if active else None
 
         active_summary = None
         if active is not None:
-            pack_index.verify_index(catalog, active_id)
-            kind_counts = self._index_kind_counts(catalog, active)
-            active_summary = self._compact_index_summary(active, active_id, kind_counts)
+            with pack_index.acquire_index_reader(catalog, active_id):
+                pack_index.verify_index(catalog, active_id)
+                kind_counts = self._index_kind_counts(catalog, active)
+                active_summary = self._compact_index_summary(active, active_id, kind_counts)
+                active_summary['activation_sequence'] = active_state['sequence']
 
         return {
             'read_only': True,
@@ -718,26 +721,27 @@ class FactoryExporterService:
         where_sql = ' WHERE ' + ' AND '.join(conditions)
 
         path = within(catalog.root, manifest['relative_path'])
-        db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10)
-        try:
-            total = int(db.execute(
-                'SELECT COUNT(*) FROM contents JOIN objects o USING(object_key)' + where_sql,
-                params,
-            ).fetchone()[0])
+        with pack_index.acquire_index_reader(catalog, resolved_index_id):
+            db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10)
+            try:
+                total = int(db.execute(
+                    'SELECT COUNT(*) FROM contents JOIN objects o USING(object_key)' + where_sql,
+                    params,
+                ).fetchone()[0])
 
-            sql = (
-                "SELECT json_remove(o.payload, '$.text'), "
-                "length(json_extract(o.payload, '$.text')), "
-                "snippet(contents, 2, '[[', ']]', ' ... ', 32), "
-                "CASE WHEN UPPER(json_extract(o.payload, '$.kind')) = 'XML' "
-                "     THEN json_extract(o.payload, '$.text') ELSE NULL END "
-                'FROM contents JOIN objects o USING(object_key)'
-                + where_sql
-                + ' ORDER BY rank LIMIT ? OFFSET ?'
-            )
-            rows = db.execute(sql, [*params, limit, offset]).fetchall()
-        finally:
-            db.close()
+                sql = (
+                    "SELECT json_remove(o.payload, '$.text'), "
+                    "length(json_extract(o.payload, '$.text')), "
+                    "snippet(contents, 2, '[[', ']]', ' ... ', 32), "
+                    "CASE WHEN UPPER(json_extract(o.payload, '$.kind')) = 'XML' "
+                    "     THEN json_extract(o.payload, '$.text') ELSE NULL END "
+                    'FROM contents JOIN objects o USING(object_key)'
+                    + where_sql
+                    + ' ORDER BY rank LIMIT ? OFFSET ?'
+                )
+                rows = db.execute(sql, [*params, limit, offset]).fetchall()
+            finally:
+                db.close()
 
         hits = []
         for meta_raw, text_length, snippet_text, xml_text in rows:
@@ -795,15 +799,16 @@ class FactoryExporterService:
 
         catalog, _ = self.resolver.get_catalog()
         manifest = self._resolve_index_manifest(catalog, index_id)
-        result = pack_index.browse_index(
-            catalog,
-            manifest['index_id'],
-            project_pack_id=project_pack_id,
-            system_id=system_id,
-            query=query,
-            offset=offset,
-            limit=limit,
-        )
+        with pack_index.acquire_index_reader(catalog, manifest['index_id']):
+            result = pack_index.browse_index(
+                catalog,
+                manifest['index_id'],
+                project_pack_id=project_pack_id,
+                system_id=system_id,
+                query=query,
+                offset=offset,
+                limit=limit,
+            )
         result['navigation'] = manifest.get('navigation')
         result['index_coverage'] = _index_coverage(manifest)
         return result
@@ -836,14 +841,15 @@ class FactoryExporterService:
         catalog, _ = self.resolver.get_catalog()
         manifest = self._resolve_index_manifest(catalog, index_id)
         source_id = version_id or revision_id
-        obj = pack_index.get_index_object(
-            catalog,
-            manifest['index_id'],
-            project_pack_id,
-            source_id,
-            object_id,
-            system_id=system_id,
-        )
+        with pack_index.acquire_index_reader(catalog, manifest['index_id']):
+            obj = pack_index.get_index_object(
+                catalog,
+                manifest['index_id'],
+                project_pack_id,
+                source_id,
+                object_id,
+                system_id=system_id,
+            )
 
         text = obj.get('text', '')
         result: dict[str, Any] = {
@@ -985,73 +991,74 @@ class FactoryExporterService:
         scanned_candidates = 0
 
         path = within(catalog.root, manifest['relative_path'])
-        db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10)
-        try:
-            flex_alias = (siemens_type or 'wincc_flex').casefold()
-            flex_only = (type_prefix_cf or '').startswith('wincc_flex.')
-            for match_expr, candidate_cap in (() if starter_type or flex_only else match_passes):
-                sql = (
-                    "SELECT o.object_key, json_remove(o.payload, '$.text'), "
-                    "json_extract(o.payload, '$.text') "
-                    'FROM contents JOIN objects o USING(object_key) '
-                    'WHERE contents MATCH ? AND ' + ' AND '.join(base_conditions) + ' '
-                    'ORDER BY rank LIMIT ?'
-                )
-                candidates = db.execute(sql, [match_expr, *base_params, candidate_cap]).fetchall()
-                scanned_candidates += len(candidates)
-                for obj_key, meta_raw, xml_text in candidates:
-                    if obj_key in seen_keys or not xml_text:
-                        continue
-                    seen_keys.add(obj_key)
-                    summary = _extract_siemens_xml_summary(xml_text)
-                    if not summary:
-                        continue
-                    actual_type = summary['siemens_type']
-                    if type_prefix_cf and not actual_type.casefold().startswith(type_prefix_cf):
-                        continue
-                    if siemens_type and siemens_type.lower() == 'db' and 'db' not in actual_type.lower():
-                        continue
-                    if siemens_type and siemens_type.lower() == 'tags' and 'tag' not in actual_type.lower():
-                        continue
-                    if needle:
-                        searchable = ' '.join(
-                            str(summary.get(k) or '')
-                            for k in ('siemens_name', 'siemens_number', 'logical_address', 'siemens_type')
-                        ).casefold()
-                        if needle not in searchable:
+        with pack_index.acquire_index_reader(catalog, resolved_index_id):
+            db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=10)
+            try:
+                flex_alias = (siemens_type or 'wincc_flex').casefold()
+                flex_only = (type_prefix_cf or '').startswith('wincc_flex.')
+                for match_expr, candidate_cap in (() if starter_type or flex_only else match_passes):
+                    sql = (
+                        "SELECT o.object_key, json_remove(o.payload, '$.text'), "
+                        "json_extract(o.payload, '$.text') "
+                        'FROM contents JOIN objects o USING(object_key) '
+                        'WHERE contents MATCH ? AND ' + ' AND '.join(base_conditions) + ' '
+                        'ORDER BY rank LIMIT ?'
+                    )
+                    candidates = db.execute(sql, [match_expr, *base_params, candidate_cap]).fetchall()
+                    scanned_candidates += len(candidates)
+                    for obj_key, meta_raw, xml_text in candidates:
+                        if obj_key in seen_keys or not xml_text:
                             continue
-                    meta = json.loads(meta_raw)
-                    items.append({
-                        'index_id': resolved_index_id,
-                        'project_pack_id': meta.get('project_pack_id'),
-                        'project_name': project_names.get(meta.get('project_pack_id')),
-                        'version_id': meta.get('version_id'),
-                        'object_id': meta.get('object_id'),
-                        'raw_sha256': meta.get('raw_sha256'),
-                        'source_status': meta.get('source_status'),
-                        'dependency_status': meta.get('dependency_status'),
-                        'text_length': len(xml_text),
-                        **summary,
-                    })
-                    if len(items) >= limit:
+                        seen_keys.add(obj_key)
+                        summary = _extract_siemens_xml_summary(xml_text)
+                        if not summary:
+                            continue
+                        actual_type = summary['siemens_type']
+                        if type_prefix_cf and not actual_type.casefold().startswith(type_prefix_cf):
+                            continue
+                        if siemens_type and siemens_type.lower() == 'db' and 'db' not in actual_type.lower():
+                            continue
+                        if siemens_type and siemens_type.lower() == 'tags' and 'tag' not in actual_type.lower():
+                            continue
+                        if needle:
+                            searchable = ' '.join(
+                                str(summary.get(k) or '')
+                                for k in ('siemens_name', 'siemens_number', 'logical_address', 'siemens_type')
+                            ).casefold()
+                            if needle not in searchable:
+                                continue
+                        meta = json.loads(meta_raw)
+                        items.append({
+                            'index_id': resolved_index_id,
+                            'project_pack_id': meta.get('project_pack_id'),
+                            'project_name': project_names.get(meta.get('project_pack_id')),
+                            'version_id': meta.get('version_id'),
+                            'object_id': meta.get('object_id'),
+                            'raw_sha256': meta.get('raw_sha256'),
+                            'source_status': meta.get('source_status'),
+                            'dependency_status': meta.get('dependency_status'),
+                            'text_length': len(xml_text),
+                            **summary,
+                        })
+                        if len(items) >= limit:
+                            break
+                    if len(items) >= limit or not name_filter:
                         break
-                if len(items) >= limit or not name_filter:
-                    break
-            if (starter_type or not siemens_type) and len(items) < limit:
-                starter_items, scanned = _find_starter_artifacts(
-                    db, owner_conditions, base_params, type_prefix_cf or 'starter.', needle, limit - len(items))
-                scanned_candidates += scanned
-                items.extend(dict(item, index_id=resolved_index_id,
-                                  project_name=project_names.get(item['project_pack_id']))
-                             for item in starter_items)
-            if flex_alias in _FLEX_TYPES and len(items)<limit:
-                matches, scanned = _find_winccflex_artifacts(
-                    db,owner_conditions,base_params,flex_alias,needle,limit-len(items))
-                scanned_candidates += scanned
-                items.extend(dict(item,index_id=resolved_index_id,project_name=project_names.get(item['project_pack_id']))
-                             for item in matches)
-        finally:
-            db.close()
+                if (starter_type or not siemens_type) and len(items) < limit:
+                    starter_items, scanned = _find_starter_artifacts(
+                        db, owner_conditions, base_params, type_prefix_cf or 'starter.', needle, limit - len(items))
+                    scanned_candidates += scanned
+                    items.extend(dict(item, index_id=resolved_index_id,
+                                      project_name=project_names.get(item['project_pack_id']))
+                                 for item in starter_items)
+                if flex_alias in _FLEX_TYPES and len(items)<limit:
+                    matches, scanned = _find_winccflex_artifacts(
+                        db,owner_conditions,base_params,flex_alias,needle,limit-len(items))
+                    scanned_candidates += scanned
+                    items.extend(dict(item,index_id=resolved_index_id,project_name=project_names.get(item['project_pack_id']))
+                                 for item in matches)
+            finally:
+                db.close()
 
         return {
             'index_id': resolved_index_id,
@@ -1124,13 +1131,15 @@ class FactoryExporterService:
             raise ValueError('INVALID_PARAM:limit must be an integer between 1 and 200')
 
         catalog, _ = self.resolver.get_catalog()
-        graph = build_signal_graph_from_index(
-            catalog,
-            index_id=index_id,
-            system_id=system_id,
-            project_pack_id=project_pack_id,
-            snapshot_cache=self._signal_snapshot,
-        )
+        manifest = self._resolve_index_manifest(catalog, index_id)
+        with pack_index.acquire_index_reader(catalog, manifest['index_id']):
+            graph = build_signal_graph_from_index(
+                catalog,
+                index_id=manifest['index_id'],
+                system_id=system_id,
+                project_pack_id=project_pack_id,
+                snapshot_cache=self._signal_snapshot,
+            )
         if not query:
             signals = graph.catalog_signals()
             return {

@@ -1,7 +1,9 @@
-"""Stage B1: Verified ZIP64 PLC project backups, local catalog, and safe extraction.
+"""Stage B1–B3: Verified ZIP64 PLC project backups, local catalog, safe extraction,
+isolated RAW export from published archives, and file/engineering comparison support.
 
 Design invariants:
-- No PLC network access, no Siemens GUI/COM invocation, no automatic deletion.
+- No PLC network access, no implicit Siemens launch (auto-backup & copy_raw are opt-in),
+  no silent deletion.
 - Source projects are read strictly via ``shared_read`` + ``no_links`` so Siemens
   or operator tools are never blocked and original files are never modified.
 - Local SQLite catalog lives strictly inside ``workspace/state/backups/vault.sqlite``
@@ -11,6 +13,9 @@ Design invariants:
   ``payload.zip`` (ZIP64), ``files.json``, and immutable ``BACKUP_MANIFEST.json``
   (``factory-plc-backup-v1``), verifiable and extractable without ``vault.sqlite``
   and without the original source project.
+- Stage B3 RAW exports ALWAYS extract from the verified published snapshot into an
+  isolated temporary directory (never re-reading the live working project) and clean
+  up that staging directory once the coordinator job reaches a terminal state.
 """
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 import unicodedata
@@ -506,8 +512,13 @@ def _connect_db(workspace: Path) -> sqlite3.Connection:
             restore_status TEXT NOT NULL DEFAULT 'NOT_TESTED',
             restore_verified_utc TEXT,
             raw_status TEXT NOT NULL DEFAULT 'NONE',
+            raw_job_id TEXT,
             raw_version_id TEXT,
             raw_receipt_sha256 TEXT,
+            raw_completeness TEXT NOT NULL DEFAULT 'UNKNOWN',
+            raw_profile TEXT,
+            raw_destination TEXT,
+            raw_project_pack_id TEXT,
             raw_error TEXT NOT NULL DEFAULT '',
             snapshot_dir TEXT NOT NULL,
             payload_bytes INTEGER NOT NULL,
@@ -561,9 +572,22 @@ def _connect_db(workspace: Path) -> sqlite3.Connection:
             policy_json TEXT NOT NULL,
             decision_json TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS backup_raw_jobs (
+            job_id TEXT PRIMARY KEY,
+            backup_id TEXT NOT NULL,
+            stage_dir TEXT NOT NULL,
+            source_descriptor TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            environment TEXT NOT NULL,
+            requested_utc TEXT NOT NULL,
+            finished_utc TEXT,
+            stage_cleaned INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (backup_id) REFERENCES backups(backup_id) ON DELETE CASCADE
+        );
         '''
     )
-    # Safe additive migration for existing B1 databases.
+    # Safe additive migration for existing B1/B2 databases.
     existing_cols = {row['name'] for row in conn.execute('PRAGMA table_info(backups)').fetchall()}
     migrations = (
         ('pinned', 'INTEGER NOT NULL DEFAULT 0'),
@@ -572,6 +596,11 @@ def _connect_db(workspace: Path) -> sqlite3.Connection:
         ('is_mode_baseline', 'INTEGER NOT NULL DEFAULT 0'),
         ('incident_locked', 'INTEGER NOT NULL DEFAULT 0'),
         ('note', "TEXT NOT NULL DEFAULT ''"),
+        ('raw_job_id', 'TEXT'),
+        ('raw_completeness', "TEXT NOT NULL DEFAULT 'UNKNOWN'"),
+        ('raw_profile', 'TEXT'),
+        ('raw_destination', 'TEXT'),
+        ('raw_project_pack_id', 'TEXT'),
     )
     for col, ddl in migrations:
         if col not in existing_cols:
@@ -584,6 +613,7 @@ def _row_to_backup_dict(row: sqlite3.Row) -> dict:
     for flag in ('pinned', 'is_program_baseline', 'is_params_baseline', 'is_mode_baseline', 'incident_locked'):
         doc[flag] = bool(doc.get(flag, 0))
     doc['note'] = str(doc.get('note') or '')
+    doc['raw_completeness'] = str(doc.get('raw_completeness') or 'UNKNOWN')
     return doc
 
 
@@ -865,10 +895,12 @@ def create_backup(
         _fsync_file(payload_path)
 
         # Re-read the freshly written ZIP64 archive completely and verify every member.
-        _emit_progress(on_progress, stage='verify_zip', message='Проверка записанного архива ZIP64…')
+        _emit_progress(on_progress, stage='verify_zip', current=0, total=len(copied_files),
+                       message='Проверка записанного архива ZIP64…')
         expected_map = {item['relative_path']: item for item in copied_files}
         seen_members: set[str] = set()
         seen_empty: set[str] = set()
+        verified_idx = 0
         with zipfile.ZipFile(os.fspath(_FilePath(payload_path)), mode='r') as zf:
             for zi in zf.infolist():
                 _check_cancel(cancel)
@@ -892,6 +924,8 @@ def create_backup(
                 exp = expected_map[arc]
                 if read_bytes != exp['bytes'] or h.hexdigest() != exp['sha256']:
                     raise BackupVaultError(f'BACKUP_ARCHIVE_VERIFY_FAILED: mismatch {arc}')
+                verified_idx += 1
+                _emit_progress(on_progress, stage='verify_zip', current=verified_idx, total=total_count, file=arc)
 
         if seen_members != set(expected_map) or seen_empty != set(before_empty):
             raise BackupVaultError('BACKUP_ARCHIVE_VERIFY_FAILED: member set mismatch')
@@ -1461,17 +1495,31 @@ def set_backup_raw_status(
     raw_version_id: str | None = None,
     receipt_sha256: str | None = None,
     error_summary: str = '',
+    raw_job_id: str | None = None,
+    raw_completeness: str | None = None,
+    raw_profile: str | None = None,
+    raw_destination: str | None = None,
+    raw_project_pack_id: str | None = None,
 ) -> dict:
     """Update derived RAW status for a backup without ever affecting archive integrity."""
     if raw_status not in RAW_STATES:
         raise BackupVaultError(f'BACKUP_RAW_STATUS_INVALID: {raw_status!r}')
-    ws = source_path(workspace)
+    comp = str(raw_completeness or 'UNKNOWN').strip().upper()
+    if comp not in COMPLETENESS_STATES:
+        raise BackupVaultError(f'BACKUP_RAW_COMPLETENESS_INVALID: {raw_completeness!r}')
+    prof = str(raw_profile).strip().upper() if raw_profile else None
+    ws = _source_path(workspace)
     now = _utc_now()
     event_id = uuid.uuid4().hex
     payload = {
         'raw_status': raw_status,
+        'raw_job_id': raw_job_id,
         'raw_version_id': raw_version_id,
         'raw_receipt_sha256': receipt_sha256,
+        'raw_completeness': comp,
+        'raw_profile': prof,
+        'raw_destination': str(raw_destination) if raw_destination else None,
+        'raw_project_pack_id': raw_project_pack_id,
         'raw_error': str(error_summary or '')[:1024],
     }
     vault_root_str: str | None = None
@@ -1482,9 +1530,22 @@ def set_backup_raw_status(
         vault_root_str = row['vault_root']
         db.execute(
             '''UPDATE backups
-               SET raw_status = ?, raw_version_id = ?, raw_receipt_sha256 = ?, raw_error = ?
+               SET raw_status = ?, raw_job_id = ?, raw_version_id = ?, raw_receipt_sha256 = ?,
+                   raw_completeness = ?, raw_profile = ?, raw_destination = ?,
+                   raw_project_pack_id = ?, raw_error = ?
                WHERE backup_id = ?''',
-            (raw_status, raw_version_id, receipt_sha256, payload['raw_error'], backup_id),
+            (
+                raw_status,
+                raw_job_id,
+                raw_version_id,
+                receipt_sha256,
+                comp,
+                prof,
+                payload['raw_destination'],
+                raw_project_pack_id,
+                payload['raw_error'],
+                backup_id,
+            ),
         )
         db.execute(
             '''INSERT OR IGNORE INTO backup_events (event_id, backup_id, event_type, created_utc, payload_json)
@@ -1502,6 +1563,14 @@ def set_backup_raw_status(
             'payload': payload,
         })
     return updated
+
+
+def get_backup(workspace: str | Path, backup_id: str) -> dict | None:
+    """Return one backup record from local ``vault.sqlite``, or ``None`` if absent."""
+    ws = _source_path(workspace)
+    with closing(_connect_db(ws)) as db:
+        row = db.execute('SELECT * FROM backups WHERE backup_id = ?', (str(backup_id),)).fetchone()
+    return _row_to_backup_dict(row) if row is not None else None
 
 
 def list_backups(
@@ -1765,14 +1834,24 @@ def reconcile_vault(workspace: str | Path, vault_root: str | Path) -> dict:
                             (payload['restore_status'], payload.get('verified_utc'), bid),
                         )
                     elif etype == 'RAW_STATUS' and payload.get('raw_status') in RAW_STATES:
+                        comp = str(payload.get('raw_completeness') or 'UNKNOWN').upper()
+                        if comp not in COMPLETENESS_STATES:
+                            comp = 'UNKNOWN'
                         db.execute(
                             '''UPDATE backups
-                               SET raw_status = ?, raw_version_id = ?, raw_receipt_sha256 = ?, raw_error = ?
+                               SET raw_status = ?, raw_job_id = ?, raw_version_id = ?,
+                                   raw_receipt_sha256 = ?, raw_completeness = ?, raw_profile = ?,
+                                   raw_destination = ?, raw_project_pack_id = ?, raw_error = ?
                                WHERE backup_id = ?''',
                             (
                                 payload['raw_status'],
+                                payload.get('raw_job_id'),
                                 payload.get('raw_version_id'),
                                 payload.get('raw_receipt_sha256'),
+                                comp,
+                                payload.get('raw_profile'),
+                                payload.get('raw_destination'),
+                                payload.get('raw_project_pack_id'),
                                 str(payload.get('raw_error') or ''),
                                 bid,
                             ),
@@ -2051,14 +2130,26 @@ def create_backups_batch(
     *,
     source_origin: str = 'manual_batch',
     allow_duplicate: bool = False,
+    mode: str = 'copy_only',
+    destination: str | Path | None = None,
+    tia_mode: str | None = None,
+    stage_base: str | Path | None = None,
     cancel=None,
     on_progress=None,
 ) -> dict:
-    """Create verified backups for multiple projects in sequence, isolating per-project errors."""
+    """Create verified backups for multiple projects in sequence, isolating per-project errors.
+
+    When ``mode == 'copy_raw'``, each newly published backup immediately queues a RAW
+    export strictly from its isolated extracted archive without re-reading the live source.
+    """
+    if mode not in ('copy_only', 'copy_raw'):
+        raise BackupVaultError(f'BACKUP_MODE_INVALID: {mode!r}')
     created: list[dict] = []
     no_changes: list[dict] = []
     deferred: list[dict] = []
     failed: list[dict] = []
+    raw_queued: list[dict] = []
+    raw_failed: list[dict] = []
     cancelled = False
     total = len(items)
 
@@ -2074,9 +2165,26 @@ def create_backups_batch(
             src = raw
             dname = None
             pack_id = None
-        _emit_progress(on_progress, stage='batch_item', current=idx, total=max(1, total), source=str(src), display_name=dname)
+        _emit_progress(
+            on_progress,
+            stage='batch_item',
+            batch_current=idx,
+            batch_total=max(1, total),
+            current=idx,
+            total=max(1, total),
+            source=str(src),
+            display_name=dname or str(src),
+        )
+        def _item_progress(**ev):
+            _emit_progress(
+                on_progress,
+                batch_current=idx,
+                batch_total=max(1, total),
+                display_name=dname or str(src),
+                **ev,
+            )
         try:
-            res = create_backup(
+            res = create_backup_with_mode(
                 workspace,
                 vault_root,
                 src,
@@ -2084,12 +2192,25 @@ def create_backups_batch(
                 project_pack_id=pack_id,
                 source_origin=source_origin,
                 allow_duplicate=allow_duplicate,
+                mode=mode,
+                destination=destination,
+                tia_mode=tia_mode,
+                stage_base=stage_base,
                 cancel=cancel,
+                on_progress=_item_progress if on_progress is not None else None,
             )
             if res.get('status') == 'NO_CHANGES':
                 no_changes.append(res)
             else:
                 created.append(res)
+            if res.get('raw_job_id') and res.get('raw_status') == 'QUEUED':
+                raw_queued.append(res)
+            elif res.get('raw_queue_error'):
+                raw_failed.append({
+                    'backup_id': res.get('backup_id'),
+                    'display_name': dname or str(src),
+                    'error': res['raw_queue_error'],
+                })
         except BackupVaultError as exc:
             if str(exc) == 'BACKUP_CANCELLED':
                 cancelled = True
@@ -2100,10 +2221,13 @@ def create_backups_batch(
 
     return {
         'status': 'CANCELLED' if cancelled else 'COMPLETED',
+        'mode': mode,
         'created': created,
         'no_changes': no_changes,
         'deferred': deferred,
         'failed': failed,
+        'raw_queued': raw_queued,
+        'raw_failed': raw_failed,
         'cancelled': cancelled,
         'total': total,
     }
@@ -2264,6 +2388,8 @@ def _evaluate_retention_locked(
                 reasons.append('INCIDENT_LOCKED')
             if _is_reader_active(bid):
                 reasons.append('ACTIVE_READER')
+            if row.get('raw_status') == 'QUEUED':
+                reasons.append('RAW_EXPORT_QUEUED')
             if bid == latest_verified_id:
                 reasons.append('LATEST_VERIFIED')
             if bid == latest_restored_id:
@@ -2515,6 +2641,9 @@ def run_auto_backup_pass(
     items: list,
     *,
     force: bool = False,
+    destination: str | Path | None = None,
+    tia_mode: str | None = None,
+    stage_base: str | Path | None = None,
     siemens_running_probe=None,
     cancel=None,
     on_progress=None,
@@ -2544,6 +2673,7 @@ def run_auto_backup_pass(
         }
 
     quiet_s = int(policy.get('quiet_seconds', 60))
+    eff_mode = str(policy.get('backup_mode', 'copy_only'))
     created: list[dict] = []
     no_changes: list[dict] = []
     deferred: list[dict] = []
@@ -2572,13 +2702,17 @@ def run_auto_backup_pass(
                     'age_seconds': round(age_s, 1),
                 })
                 continue
-            res = create_backup(
+            res = create_backup_with_mode(
                 ws,
                 vault_root,
                 src,
                 display_name=dname,
                 project_pack_id=pack_id,
                 source_origin='auto_scheduled',
+                mode=eff_mode if destination else 'copy_only',
+                destination=destination,
+                tia_mode=tia_mode,
+                stage_base=stage_base,
                 cancel=cancel,
                 on_progress=on_progress,
             )
@@ -2597,4 +2731,1029 @@ def run_auto_backup_pass(
         'no_changes': no_changes,
         'deferred': deferred,
         'failed': failed,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage B3: Isolated RAW export from published backups, file diff & base resolution
+# ---------------------------------------------------------------------------
+
+def _tia_generation_from_format_version(format_version: str) -> str:
+    """Map backup ``format_version`` (e.g. ``ap15_1``, ``ap17``) to coordinator TIA generation."""
+    raw = str(format_version or '').strip().lower().lstrip('.')
+    if raw.startswith('ap'):
+        raw = raw[2:]
+    return raw.replace('_', '.')
+
+
+def _can_write_stage_dir(candidate: Path) -> bool:
+    """Return True if ``candidate`` can be created and written to on disk."""
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / f'.probe_{uuid.uuid4().hex[:8]}'
+        probe.write_bytes(b'')
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _resolve_raw_stage_base(
+    ws: Path,
+    vault: Path,
+    destination: Path,
+    source_container: Path | None,
+    stage_base: str | Path | None,
+) -> Path:
+    """Select an isolated temporary base folder that never overlaps workspace, vault, source, or delivery.
+
+    NOTE: ``desktop/app.py`` calls ``configure_workspace_temp`` which points ``TEMP``/``TMP``
+    and ``tempfile.tempdir`` inside ``workspace``. Therefore we probe real OS user temp
+    directories (``LOCALAPPDATA\\Temp``, ``USERPROFILE\\AppData\\Local\\Temp``) and
+    non-overlapping volume/sibling directories before falling back to ``tempfile.gettempdir()``.
+    """
+    candidates: list[Path] = []
+    if stage_base is not None:
+        candidates.append(_no_links(_FilePath(stage_base).resolve()))
+    else:
+        try:
+            from .settings import load_settings
+            scratch = load_settings(ws).scratch_root
+            if scratch is not None:
+                candidates.append(_no_links(_FilePath(scratch).resolve()) / 'FE_BkpRaw')
+        except (OSError, ValueError):
+            pass
+
+        if os.name == 'nt':
+            local_app = os.environ.get('LOCALAPPDATA', '').strip()
+            if local_app:
+                candidates.append(Path(local_app) / 'Temp' / 'FE_BkpRaw')
+            user_prof = os.environ.get('USERPROFILE', '').strip()
+            if user_prof:
+                candidates.append(Path(user_prof) / 'AppData' / 'Local' / 'Temp' / 'FE_BkpRaw')
+            prog_data = os.environ.get('ProgramData', '').strip()
+            if prog_data:
+                candidates.append(Path(prog_data) / 'FactoryExporter' / 'FE_BkpRaw')
+
+        candidates.append(Path(tempfile.gettempdir()) / 'FE_BkpRaw')
+        # Sibling directories outside vault/workspace as final safe fallback.
+        if vault.parent != vault:
+            candidates.append(vault.parent / '.fe_bkp_raw_stage')
+        if ws.parent != ws:
+            candidates.append(ws.parent / '.fe_bkp_raw_stage')
+
+    forbidden: list[tuple[str, Path]] = [
+        ('workspace', ws),
+        ('vault', vault),
+        ('destination', destination),
+    ]
+    if source_container is not None:
+        forbidden.append(('source', source_container))
+
+    seen_keys: set[str] = set()
+    for raw_cand in candidates:
+        try:
+            cand = _no_links(_FilePath(raw_cand).resolve())
+        except (BackupVaultError, OSError, ValueError):
+            continue
+        ckey = _norm_path_key(cand)
+        if ckey in seen_keys:
+            continue
+        seen_keys.add(ckey)
+        if any(_paths_overlap(cand, other) for _, other in forbidden):
+            if stage_base is not None:
+                raise BackupVaultError('BACKUP_PATH_OVERLAP: stage_base')
+            continue
+        if stage_base is not None or _can_write_stage_dir(cand):
+            return cand
+    raise BackupVaultError('BACKUP_PATH_OVERLAP: stage_base')
+
+
+def _build_backup_raw_request(
+    ws: Path,
+    backup: dict,
+    manifest: dict,
+    stage_dir: Path,
+    destination: Path,
+    *,
+    tia_mode: str | None = None,
+) -> tuple[dict, Path]:
+    """Build a validated coordinator job request pointing strictly at the extracted backup copy."""
+    sd = manifest.get('source_descriptor') or {}
+    boundary = str(sd.get('boundary') or backup.get('source_boundary') or '')
+    env = str(manifest.get('environment') or backup.get('environment') or '')
+    fmt_ver = str(sd.get('format_version') or '')
+
+    if boundary == 'TIA_ZAP_ARCHIVE':
+        raise BackupVaultError('BACKUP_RAW_UNSUPPORTED_ZAP')
+
+    orig_desc_name = Path(str(sd.get('path') or backup.get('source_path') or '')).name
+    descriptor: Path | None = None
+    if orig_desc_name:
+        cand = _within(stage_dir, orig_desc_name)
+        if cand.is_file():
+            descriptor = _no_links(cand.resolve())
+    if descriptor is None:
+        descriptor = _no_links(resolve_project_source(stage_dir)['descriptor_path'].resolve())
+
+    if not descriptor.is_file() or not descriptor.is_relative_to(stage_dir.resolve()):
+        raise BackupVaultError('BACKUP_STAGE_DESCRIPTOR_MISSING')
+
+    display_name = str(backup.get('display_name') or descriptor.stem)
+    stable_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"factory-backup-project:{backup['project_id']}"))
+    project = {
+        'name': display_name,
+        'display_name': display_name,
+        'path': str(descriptor),
+        'format': env,
+        'project_uuid': stable_uuid,
+        'source_hash': digest(descriptor),
+        'metadata': {},
+    }
+
+    if env == 'STEP7_CLASSIC':
+        from .classic_native_reader import native_reader_request
+        req = native_reader_request(project, destination=destination)
+        return req, descriptor
+
+    if env == 'TIA_PORTAL':
+        from .tia_v17 import project_request_v17
+        generation = _tia_generation_from_format_version(fmt_ver or descriptor.suffix)
+        project['version'] = generation
+        req = project_request_v17(project, ws, destination, tia_mode=tia_mode or 'compact')
+        return req, descriptor
+
+    if env == 'WINCC_FLEXIBLE':
+        from .winccflex_export import winccflex_request
+        project['version'] = 'WINCC_FLEX_2008'
+        req = winccflex_request(project, ws, destination)
+        return req, descriptor
+
+    if env == 'STARTER':
+        from .starter_export import starter_request
+        project['version'] = 'STARTER'
+        req = starter_request(project, ws, destination)
+        return req, descriptor
+
+    raise BackupVaultError(f'BACKUP_RAW_UNSUPPORTED_ENVIRONMENT: {env}')
+
+
+def queue_backup_raw_export(
+    workspace: str | Path,
+    backup_id: str,
+    destination: str | Path,
+    *,
+    tia_mode: str | None = None,
+    stage_base: str | Path | None = None,
+    record_failure: bool = True,
+    cancel=None,
+    on_progress=None,
+) -> dict:
+    """Extract a verified published backup to an isolated temp folder and queue its RAW export.
+
+    Guarantees:
+    - Never reads the live working project folder; extracts strictly from the published ZIP64.
+    - Holds ``acquire_backup_reader(backup_id)`` during verification and extraction.
+    - Cleans up the temporary extraction folder on any error; leaves archive ``VERIFIED``.
+    - If ``record_failure=True`` and queueing fails, records ``raw_status='FAILED'`` without
+      affecting archive integrity or extractability.
+    """
+    _check_cancel(cancel)
+    ws = _source_path(workspace)
+    backup = get_backup(ws, backup_id)
+    if backup is None:
+        raise BackupVaultError(f'BACKUP_NOT_FOUND: {backup_id}')
+    if backup.get('integrity') != 'VERIFIED':
+        raise BackupVaultError('BACKUP_NOT_VERIFIED')
+    if not destination or not str(destination).strip():
+        if record_failure:
+            set_backup_raw_status(
+                ws, backup_id, 'FAILED', error_summary='BACKUP_RAW_DESTINATION_REQUIRED'
+            )
+        raise BackupVaultError('BACKUP_RAW_DESTINATION_REQUIRED')
+
+    snap_dir = _no_links(_FilePath(backup['snapshot_dir']).resolve())
+    vault = _no_links(_FilePath(backup['vault_root']).resolve())
+    dest = _no_links(_FilePath(destination).resolve())
+
+    source_container: Path | None = None
+    raw_src = str(backup.get('source_path') or '').strip()
+    if raw_src:
+        try:
+            sp = Path(raw_src)
+            cand_c = sp if sp.is_dir() else sp.parent
+            if cand_c.exists():
+                source_container = _no_links(_FilePath(cand_c).resolve())
+        except (OSError, ValueError):
+            source_container = None
+
+    stage_dir: Path | None = None
+    enqueued = False
+    try:
+        from .delivery import validate_destination
+        dest_validated = validate_destination(dest, ws)
+        _check_no_overlap([
+            ('workspace', ws),
+            ('vault', vault),
+            ('destination', dest_validated),
+        ])
+        _check_no_overlap([
+            ('workspace', ws),
+            ('snapshot', snap_dir),
+            ('destination', dest_validated),
+        ])
+
+        base = _resolve_raw_stage_base(ws, vault, dest_validated, source_container, stage_base)
+        base.mkdir(parents=True, exist_ok=True)
+        stage_dir = base / f'b3_{uuid.uuid4().hex[:10]}'
+
+        with acquire_backup_reader(backup_id):
+            _emit_progress(on_progress, stage='queue_raw', message='Извлечение копии для постановки RAW в очередь…')
+            extract_backup(snap_dir, stage_dir, workspace=None, cancel=cancel, on_progress=on_progress)
+            manifest = read_json(_within(snap_dir, MANIFEST_NAME), limit=MAX_MANIFEST_BYTES)
+
+        request, descriptor = _build_backup_raw_request(
+            ws, backup, manifest, stage_dir, dest_validated, tia_mode=tia_mode
+        )
+        from . import managed_queue as mq
+        mq.import_legacy(ws)
+        accepted = mq.append_requests(ws, [request], [str(stage_dir.parent)])
+        if not accepted:
+            raise BackupVaultError('BACKUP_RAW_QUEUE_REJECTED')
+        job_id = accepted[0].get('job_id') or accepted[0].get('request_id') or request['request_id']
+        enqueued = True
+
+        now = _utc_now()
+        with closing(_connect_db(ws)) as db, db:
+            db.execute(
+                '''INSERT OR REPLACE INTO backup_raw_jobs (
+                       job_id, backup_id, stage_dir, source_descriptor, destination,
+                       environment, requested_utc, finished_utc, stage_cleaned
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0)''',
+                (
+                    job_id,
+                    backup_id,
+                    str(stage_dir),
+                    str(descriptor),
+                    str(dest_validated),
+                    str(backup.get('environment') or ''),
+                    now,
+                ),
+            )
+
+        updated = set_backup_raw_status(
+            ws,
+            backup_id,
+            'QUEUED',
+            raw_job_id=job_id,
+            raw_destination=str(dest_validated),
+            raw_completeness='UNKNOWN',
+            raw_profile=(str(request['source'].get('tia_mode')).upper() if request['source'].get('tia_mode') else None),
+            error_summary='',
+        )
+        return {
+            'ok': True,
+            'backup_id': backup_id,
+            'job_id': job_id,
+            'stage_dir': str(stage_dir),
+            'source_descriptor': str(descriptor),
+            'destination': str(dest_validated),
+            'environment': backup.get('environment'),
+            'raw_status': updated['raw_status'],
+            'request': request,
+        }
+    except Exception as exc:
+        if not enqueued and stage_dir is not None and stage_dir.exists():
+            _rmtree_safe(stage_dir)
+        if record_failure and backup.get('integrity') == 'VERIFIED':
+            try:
+                set_backup_raw_status(
+                    ws,
+                    backup_id,
+                    'FAILED',
+                    raw_destination=str(dest),
+                    error_summary=str(exc)[:512],
+                )
+            except (BackupVaultError, OSError, ValueError):
+                pass
+        if isinstance(exc, BackupVaultError):
+            raise
+        raise BackupVaultError(f'BACKUP_RAW_QUEUE_FAILED: {exc}') from exc
+
+
+def create_backup_with_mode(
+    workspace: str | Path,
+    vault_root: str | Path,
+    source: str | Path,
+    *,
+    display_name: str | None = None,
+    project_pack_id: str | None = None,
+    source_origin: str = 'manual_1click',
+    allow_duplicate: bool = False,
+    mode: str = 'copy_only',
+    destination: str | Path | None = None,
+    tia_mode: str | None = None,
+    stage_base: str | Path | None = None,
+    queue_raw_if_missing: bool = False,
+    cancel=None,
+    on_progress=None,
+    disk_reserve_bytes: int = DEFAULT_DISK_RESERVE_BYTES,
+) -> dict:
+    """Create a verified backup in ``copy_only`` or ``copy_raw`` mode.
+
+    In ``copy_raw`` mode, RAW export is queued strictly from the published archive after
+    commit. Any RAW queueing failure leaves the published backup ``VERIFIED`` and records
+    the independent ``raw_status='FAILED'``.
+    """
+    if mode not in ('copy_only', 'copy_raw'):
+        raise BackupVaultError(f'BACKUP_MODE_INVALID: {mode!r}')
+
+    res = create_backup(
+        workspace,
+        vault_root,
+        source,
+        display_name=display_name,
+        project_pack_id=project_pack_id,
+        source_origin=source_origin,
+        allow_duplicate=allow_duplicate,
+        cancel=cancel,
+        on_progress=on_progress,
+        disk_reserve_bytes=disk_reserve_bytes,
+    )
+    res['backup_mode'] = mode
+
+    should_queue = (
+        mode == 'copy_raw'
+        and (
+            res.get('status') == 'CREATED'
+            or (queue_raw_if_missing and res.get('raw_status') in ('NONE', 'FAILED'))
+        )
+    )
+    if not should_queue:
+        return res
+
+    bid = res['backup_id']
+    try:
+        qres = queue_backup_raw_export(
+            workspace,
+            bid,
+            destination,
+            tia_mode=tia_mode,
+            stage_base=stage_base,
+            record_failure=True,
+            cancel=cancel,
+            on_progress=on_progress,
+        )
+        res['raw_status'] = 'QUEUED'
+        res['raw_job_id'] = qres['job_id']
+        res['raw_stage_dir'] = qres['stage_dir']
+        res['raw_destination'] = qres['destination']
+    except BackupVaultError as exc:
+        res['raw_status'] = 'FAILED'
+        res['raw_queue_error'] = str(exc)
+    return res
+
+
+def _derive_receipt_raw_metadata(state: str, receipt: dict) -> tuple[str, str | None]:
+    """Derive honest ``(completeness, tia_profile)`` from a sealed job receipt."""
+    request = receipt.get('request') or {}
+    source = request.get('source') or {}
+    payload = receipt.get('result') or {}
+    audit = receipt.get('audit') or {}
+    env = str(source.get('format') or '')
+
+    tia_profile: str | None = None
+    if env == 'TIA_PORTAL':
+        classified = payload.get('classified') or {}
+        raw_prof = str(classified.get('export_profile') or source.get('tia_mode') or 'FULL').strip().upper()
+        tia_profile = 'COMPACT' if raw_prof == 'COMPACT' else 'FULL'
+
+    if env == 'STARTER':
+        from .starter_catalog import starter_parse_completeness
+        coverage = {starter_parse_completeness(doc) for doc in (payload.get('summary') or {}, payload, audit)}
+        if state == 'PARTIAL' or payload.get('outcome') == 'PARTIAL' or (coverage & {'PARTIAL', 'FAILED'}):
+            return 'PARTIAL', tia_profile
+        return ('COMPLETE' if payload.get('outcome') == 'SUCCEEDED' and 'COMPLETE' in coverage else 'UNKNOWN'), tia_profile
+
+    if env == 'WINCC_FLEXIBLE':
+        from .winccflex_catalog import winccflex_parse_completeness
+        coverage = {winccflex_parse_completeness(doc) for doc in (payload, payload.get('summary') or {}, audit)}
+        if state == 'PARTIAL' or payload.get('outcome') == 'PARTIAL' or (coverage & {'PARTIAL', 'FAILED'}):
+            return 'PARTIAL', tia_profile
+        return ('COMPLETE' if payload.get('outcome') == 'SUCCEEDED' and 'COMPLETE' in coverage else 'UNKNOWN'), tia_profile
+
+    complete = bool(
+        payload.get('whole_project_complete') is True
+        or (payload.get('coverage') or {}).get('complete') is True
+    )
+    if state == 'PARTIAL' or payload.get('remaining') or payload.get('coverage_incomplete'):
+        return 'PARTIAL', tia_profile
+    return ('COMPLETE' if complete else 'UNKNOWN'), tia_profile
+
+
+def _cleanup_backup_stage_dir(stage_dir_str: str, workspace: Path, backup_row: dict | None) -> None:
+    """Safely remove a temporary B3 extraction folder after confirming path boundaries."""
+    if not stage_dir_str:
+        return
+    try:
+        sdir = _no_links(_FilePath(stage_dir_str).resolve())
+    except (BackupVaultError, OSError, ValueError):
+        return
+    if not sdir.exists():
+        return
+    if not sdir.name.startswith('b3_'):
+        return
+    protected = [workspace]
+    if backup_row:
+        for col in ('vault_root', 'snapshot_dir', 'raw_destination'):
+            val = backup_row.get(col)
+            if val:
+                try:
+                    protected.append(_FilePath(val).resolve())
+                except OSError:
+                    pass
+    if any(_paths_overlap(sdir, p) for p in protected):
+        return
+    _rmtree_safe(sdir)
+
+
+def sync_backup_raw_job(workspace: str | Path, job_id: str) -> dict | None:
+    """Sync one backup-origin RAW export job from ``queue.sqlite`` and clean its temp stage."""
+    from .contracts import TERMINAL
+    from .store import JobStore
+
+    ws = _source_path(workspace)
+    db_file = _local_db_path(ws)
+    if not db_file.is_file():
+        return None
+
+    with closing(_connect_db(ws)) as db:
+        link = db.execute('SELECT * FROM backup_raw_jobs WHERE job_id = ?', (str(job_id),)).fetchone()
+        if link is None:
+            return None
+        link_doc = dict(link)
+        b_row = db.execute('SELECT * FROM backups WHERE backup_id = ?', (link_doc['backup_id'],)).fetchone()
+        backup = _row_to_backup_dict(b_row) if b_row is not None else None
+
+    if backup is None:
+        return None
+
+    queue_db = within(ws, 'state/jobs/queue.sqlite')
+    if not queue_db.is_file():
+        return backup
+
+    try:
+        with JobStore(ws) as store:
+            status = store.status(str(job_id))
+    except (KeyError, FileNotFoundError, ValueError, OSError):
+        return backup
+
+    state = str(status.get('state') or '')
+    if state not in TERMINAL:
+        return backup
+
+    details = status.get('details') or {}
+    finished_utc = str(details.get('finished_utc') or status.get('updated') or _utc_now())
+    dest = link_doc.get('destination') or backup.get('raw_destination')
+
+    # Clean up the isolated extracted project copy now that the job has terminated.
+    if not link_doc.get('stage_cleaned'):
+        _cleanup_backup_stage_dir(link_doc.get('stage_dir') or '', ws, backup)
+        with closing(_connect_db(ws)) as db, db:
+            db.execute(
+                'UPDATE backup_raw_jobs SET finished_utc = ?, stage_cleaned = 1 WHERE job_id = ?',
+                (finished_utc, str(job_id)),
+            )
+
+    ref = details.get('receipt') or {}
+    receipt_sha = str(ref.get('sha256') or '')
+    receipt_rel = str(ref.get('path') or '')
+
+    if (
+        state in ('SUCCEEDED', 'PARTIAL')
+        and details.get('sealed') is True
+        and details.get('cleanup_proven') is True
+        and _SHA256_RE.fullmatch(receipt_sha)
+        and receipt_rel
+    ):
+        try:
+            rpath = within(ws, receipt_rel)
+            receipt = read_json(rpath, limit=64 * 1024 * 1024, expected_sha256=receipt_sha)
+            audit = receipt.get('audit') or {}
+            if audit.get('verified') is not True:
+                raise ValueError('RAW_RECEIPT_UNVERIFIED')
+            completeness, tia_profile = _derive_receipt_raw_metadata(state, receipt)
+            raw_ver_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'factory-backup-raw:{backup["project_id"]}:{receipt_sha}'))
+            raw_pack_id = backup.get('raw_project_pack_id') or backup.get('project_pack_id')
+            # Check if receipt is already registered in a managed Catalog at destination.
+            if dest and (Path(dest) / '.factory-exporter-library.json').is_file():
+                try:
+                    from .pack_catalog import Catalog
+                    cat = Catalog(Path(dest))
+                    for proj in cat.list_projects_with_versions():
+                        for ver in proj.get('versions') or ():
+                            if ver.get('receipt_sha256') == receipt_sha:
+                                raw_ver_id = ver['version_id']
+                                raw_pack_id = proj['project_pack_id']
+                                break
+                except (OSError, ValueError):
+                    pass
+            return set_backup_raw_status(
+                ws,
+                backup['backup_id'],
+                'READY',
+                raw_version_id=raw_ver_id,
+                receipt_sha256=receipt_sha,
+                raw_job_id=str(job_id),
+                raw_completeness=completeness,
+                raw_profile=tia_profile,
+                raw_destination=dest,
+                raw_project_pack_id=raw_pack_id,
+                error_summary='',
+            )
+        except (OSError, ValueError) as exc:
+            return set_backup_raw_status(
+                ws,
+                backup['backup_id'],
+                'FAILED',
+                raw_job_id=str(job_id),
+                raw_destination=dest,
+                raw_completeness='UNKNOWN',
+                error_summary=str(exc)[:512],
+            )
+
+    err = str(details.get('error') or details.get('delivery_error') or state)
+    return set_backup_raw_status(
+        ws,
+        backup['backup_id'],
+        'FAILED',
+        raw_job_id=str(job_id),
+        raw_destination=dest,
+        raw_completeness='UNKNOWN',
+        error_summary=err[:512],
+    )
+
+
+def on_job_terminal(workspace: str | Path, job_id: str) -> dict | None:
+    """Coordinator runner hook called when any job reaches a terminal state."""
+    return sync_backup_raw_job(workspace, job_id)
+
+
+def sync_backup_raw_jobs(workspace: str | Path) -> list[dict]:
+    """Reconcile all pending/uncleaned backup RAW export jobs with ``queue.sqlite``."""
+    ws = _source_path(workspace)
+    db_file = _local_db_path(ws)
+    if not db_file.is_file():
+        return []
+    with closing(_connect_db(ws)) as db:
+        rows = db.execute(
+            '''SELECT j.job_id FROM backup_raw_jobs j
+               JOIN backups b ON b.backup_id = j.backup_id
+               WHERE j.stage_cleaned = 0 OR b.raw_status = 'QUEUED' '''
+        ).fetchall()
+    updated: list[dict] = []
+    for row in rows:
+        res = sync_backup_raw_job(ws, row['job_id'])
+        if res is not None:
+            updated.append(res)
+    return updated
+
+
+def load_verified_files_manifest(snapshot_dir: str | Path) -> dict:
+    """Verify and load ``BACKUP_MANIFEST.json`` + ``files.json`` without extracting ``payload.zip``."""
+    sdir = _no_links(_FilePath(snapshot_dir).resolve())
+    if not sdir.is_dir():
+        raise BackupVaultError('BACKUP_SNAPSHOT_NOT_FOUND')
+    manifest_path = _within(sdir, MANIFEST_NAME)
+    if not manifest_path.is_file():
+        raise BackupVaultError('BACKUP_MANIFEST_MISSING')
+    manifest = read_json(manifest_path, limit=MAX_MANIFEST_BYTES)
+    if not isinstance(manifest, dict) or manifest.get('schema') != MANIFEST_SCHEMA:
+        raise BackupVaultError('BACKUP_MANIFEST_SCHEMA_INVALID')
+
+    fm_info = manifest.get('files_manifest') or {}
+    if fm_info.get('path') != FILES_MANIFEST_NAME:
+        raise BackupVaultError('BACKUP_FILES_MANIFEST_PATH_INVALID')
+    fm_sha = _safe_sha256(str(fm_info.get('sha256', '')), 'FILES_MANIFEST_SHA256')
+    files_path = _within(sdir, FILES_MANIFEST_NAME)
+    if not files_path.is_file():
+        raise BackupVaultError('BACKUP_FILES_MANIFEST_MISSING')
+    files_doc = read_json(files_path, limit=MAX_MANIFEST_BYTES, expected_sha256=fm_sha)
+    if (
+        not isinstance(files_doc, dict)
+        or files_doc.get('schema') != FILES_SCHEMA
+        or files_doc.get('tree_hash_version') != TREE_HASH_VERSION
+    ):
+        raise BackupVaultError('BACKUP_FILES_MANIFEST_SCHEMA_INVALID')
+
+    raw_files = files_doc.get('files')
+    raw_empty = files_doc.get('empty_dirs', [])
+    if not isinstance(raw_files, list) or not isinstance(raw_empty, list):
+        raise BackupVaultError('BACKUP_FILES_MANIFEST_INVALID')
+
+    recomputed = compute_tree_hash(raw_files, raw_empty)
+    source_hashes = manifest.get('source_hashes') or {}
+    if source_hashes.get('copied') != recomputed:
+        raise BackupVaultError('BACKUP_TREE_HASH_MISMATCH')
+
+    file_map: dict[str, dict] = {}
+    for entry in raw_files:
+        rel = _safe_rel_path(entry.get('relative_path'))
+        sha = _safe_sha256(str(entry.get('sha256', '')), 'FILE_SHA256')
+        size = entry.get('bytes')
+        if type(size) is not int or size < 0:
+            raise BackupVaultError('BACKUP_FILES_SIZE_INVALID')
+        file_map[rel] = {'relative_path': rel, 'bytes': size, 'sha256': sha}
+
+    empty_set = sorted({_safe_rel_path(d) for d in raw_empty})
+    return {
+        'snapshot_dir': str(sdir),
+        'manifest': manifest,
+        'files': file_map,
+        'empty_dirs': empty_set,
+        'tree_sha256': recomputed,
+    }
+
+
+def compare_backup_files(
+    before_snapshot_dir: str | Path,
+    after_snapshot_dir: str | Path,
+) -> dict:
+    """Compare two published backup snapshots at file level using verified ``files.json`` manifests.
+
+    When ``after`` has ``completeness != 'COMPLETE'``, absent files are reported as
+    ``MISSING_UNKNOWN`` rather than ``REMOVED`` so partial data never implies deletion.
+    """
+    left = load_verified_files_manifest(before_snapshot_dir)
+    right = load_verified_files_manifest(after_snapshot_dir)
+    lm = left['manifest']
+    rm = right['manifest']
+
+    after_complete = (rm.get('completeness') == 'COMPLETE')
+    same_origin = (
+        lm.get('project_id') == rm.get('project_id')
+        and lm.get('source_identity') == rm.get('source_identity')
+    )
+
+    lfiles = left['files']
+    rfiles = right['files']
+    rows: list[dict] = []
+    counts = {'CHANGED': 0, 'ADDED': 0, 'REMOVED': 0, 'MISSING_UNKNOWN': 0, 'SAME': 0}
+
+    for rel in sorted(lfiles.keys() | rfiles.keys(), key=lambda p: unicodedata.normalize('NFC', p).casefold()):
+        old = lfiles.get(rel)
+        new = rfiles.get(rel)
+        if old is None and new is not None:
+            state = 'ADDED'
+            row = {
+                'relative_path': rel,
+                'kind': 'file',
+                'state': state,
+                'before_bytes': None,
+                'after_bytes': new['bytes'],
+                'delta_bytes': new['bytes'],
+                'before_sha256': None,
+                'after_sha256': new['sha256'],
+            }
+        elif new is None and old is not None:
+            state = 'REMOVED' if after_complete else 'MISSING_UNKNOWN'
+            row = {
+                'relative_path': rel,
+                'kind': 'file',
+                'state': state,
+                'before_bytes': old['bytes'],
+                'after_bytes': None,
+                'delta_bytes': -old['bytes'],
+                'before_sha256': old['sha256'],
+                'after_sha256': None,
+            }
+        elif old['sha256'] == new['sha256'] and old['bytes'] == new['bytes']:
+            state = 'SAME'
+            row = {
+                'relative_path': rel,
+                'kind': 'file',
+                'state': state,
+                'before_bytes': old['bytes'],
+                'after_bytes': new['bytes'],
+                'delta_bytes': 0,
+                'before_sha256': old['sha256'],
+                'after_sha256': new['sha256'],
+            }
+        else:
+            state = 'CHANGED'
+            row = {
+                'relative_path': rel,
+                'kind': 'file',
+                'state': state,
+                'before_bytes': old['bytes'],
+                'after_bytes': new['bytes'],
+                'delta_bytes': new['bytes'] - old['bytes'],
+                'before_sha256': old['sha256'],
+                'after_sha256': new['sha256'],
+            }
+        counts[state] += 1
+        rows.append(row)
+
+    ldirs = set(left['empty_dirs'])
+    rdirs = set(right['empty_dirs'])
+    dirs_added = sorted(rdirs - ldirs)
+    dirs_removed = sorted(ldirs - rdirs)
+    for d in dirs_added:
+        counts['ADDED'] += 1
+        rows.append({
+            'relative_path': d + '/',
+            'kind': 'empty_dir',
+            'state': 'ADDED',
+            'before_bytes': None,
+            'after_bytes': 0,
+            'delta_bytes': 0,
+            'before_sha256': None,
+            'after_sha256': None,
+        })
+    for d in dirs_removed:
+        state = 'REMOVED' if after_complete else 'MISSING_UNKNOWN'
+        counts[state] += 1
+        rows.append({
+            'relative_path': d + '/',
+            'kind': 'empty_dir',
+            'state': state,
+            'before_bytes': 0,
+            'after_bytes': None,
+            'delta_bytes': 0,
+            'before_sha256': None,
+            'after_sha256': None,
+        })
+
+    def _meta(side: dict) -> dict:
+        m = side['manifest']
+        pl = m.get('payload') or {}
+        return {
+            'backup_id': m.get('backup_id'),
+            'project_id': m.get('project_id'),
+            'display_name': m.get('display_name'),
+            'environment': m.get('environment'),
+            'created_utc': m.get('created_utc'),
+            'source_identity': m.get('source_identity'),
+            'integrity': m.get('integrity'),
+            'completeness': m.get('completeness'),
+            'tree_sha256': side['tree_sha256'],
+            'file_count': len(side['files']),
+            'empty_dir_count': len(side['empty_dirs']),
+            'uncompressed_bytes': int(pl.get('uncompressed_bytes') or sum(f['bytes'] for f in side['files'].values())),
+            'snapshot_dir': side['snapshot_dir'],
+        }
+
+    return {
+        'before': _meta(left),
+        'after': _meta(right),
+        'same_project_origin': same_origin,
+        'identical_tree': left['tree_sha256'] == right['tree_sha256'],
+        'after_complete': after_complete,
+        'counts': counts,
+        'summary': {
+            'total': len(rows),
+            'changed': counts['CHANGED'],
+            'added': counts['ADDED'],
+            'removed': counts['REMOVED'],
+            'missing_unknown': counts['MISSING_UNKNOWN'],
+            'same': counts['SAME'],
+            'empty_dirs_added': len(dirs_added),
+            'empty_dirs_removed': len(dirs_removed),
+        },
+        'rows': rows,
+    }
+
+
+def read_backup_member_bytes(
+    snapshot_dir: str | Path,
+    relative_path: str,
+    *,
+    max_bytes: int = 2 * 1024 * 1024,
+) -> dict:
+    """Read and SHA-256 verify one file member from a published backup ``payload.zip``."""
+    info = load_verified_files_manifest(snapshot_dir)
+    rel = _safe_rel_path(relative_path)
+    expected = info['files'].get(rel)
+    if expected is None:
+        raise BackupVaultError(f'BACKUP_MEMBER_NOT_FOUND: {rel}')
+    if expected['bytes'] > int(max_bytes):
+        return {
+            'relative_path': rel,
+            'bytes': expected['bytes'],
+            'sha256': expected['sha256'],
+            'truncated': True,
+            'data': b'',
+        }
+
+    sdir = Path(info['snapshot_dir'])
+    payload_path = _within(sdir, PAYLOAD_NAME)
+    if not payload_path.is_file():
+        raise BackupVaultError('BACKUP_PAYLOAD_MISSING')
+
+    try:
+        with zipfile.ZipFile(os.fspath(_FilePath(payload_path)), mode='r') as zf:
+            zi = zf.getinfo(rel)
+            mode = (zi.external_attr >> 16) & 0o170000
+            if stat.S_ISLNK(mode):
+                raise BackupVaultError(f'BACKUP_ZIP_SYMLINK_REJECTED: {rel}')
+            chunks: list[bytes] = []
+            h = hashlib.sha256()
+            total = 0
+            with zf.open(zi, 'r') as member:
+                while True:
+                    chunk = member.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > expected['bytes'] or total > int(max_bytes):
+                        raise BackupVaultError(f'BACKUP_ZIP_MEMBER_SIZE_MISMATCH: {rel}')
+                    h.update(chunk)
+                    chunks.append(chunk)
+    except KeyError as exc:
+        raise BackupVaultError(f'BACKUP_ZIP_MISSING_ENTRY: {rel}') from exc
+    except zipfile.BadZipFile as exc:
+        raise BackupVaultError('BACKUP_BAD_ZIP') from exc
+
+    if total != expected['bytes'] or h.hexdigest() != expected['sha256']:
+        raise BackupVaultError(f'BACKUP_ZIP_MEMBER_HASH_MISMATCH: {rel}')
+
+    return {
+        'relative_path': rel,
+        'bytes': total,
+        'sha256': expected['sha256'],
+        'truncated': False,
+        'data': b''.join(chunks),
+    }
+
+
+def read_backup_member_text(
+    snapshot_dir: str | Path,
+    relative_path: str,
+    *,
+    max_bytes: int = 2 * 1024 * 1024,
+) -> dict:
+    """Read a verified member from ``payload.zip`` and decode text honestly (marking binary files)."""
+    raw = read_backup_member_bytes(snapshot_dir, relative_path, max_bytes=max_bytes)
+    if raw['truncated']:
+        return {**raw, 'binary': False, 'encoding': None, 'text': ''}
+    data: bytes = raw['data']
+    if not data:
+        return {**raw, 'binary': False, 'encoding': 'utf-8', 'text': ''}
+
+    # UTF-16 BOM detection before null-byte check.
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        try:
+            return {**raw, 'binary': False, 'encoding': 'utf-16', 'text': data.decode('utf-16')}
+        except UnicodeDecodeError:
+            return {**raw, 'binary': True, 'encoding': None, 'text': ''}
+
+    if b'\x00' in data[:8192]:
+        return {**raw, 'binary': True, 'encoding': None, 'text': ''}
+
+    for enc in ('utf-8-sig', 'utf-8'):
+        try:
+            return {**raw, 'binary': False, 'encoding': enc, 'text': data.decode(enc)}
+        except UnicodeDecodeError:
+            continue
+
+    # Check printable ratio before falling back to cp1251/cp1252.
+    sample = data[:4096]
+    control_count = sum(1 for b in sample if b < 32 and b not in (9, 10, 12, 13))
+    if control_count / max(1, len(sample)) > 0.05:
+        return {**raw, 'binary': True, 'encoding': None, 'text': ''}
+
+    return {**raw, 'binary': False, 'encoding': 'cp1251', 'text': data.decode('cp1251', errors='replace')}
+
+
+def resolve_backup_comparison_pair(
+    workspace: str | Path,
+    before_backup_id: str,
+    after_backup_id: str,
+    *,
+    preserve_order: bool = False,
+) -> dict:
+    """Resolve exact provenance and comparison bases for two selected backups (Stage B3 / B06).
+
+    - File comparison ALWAYS uses the exact requested pair ``(before, after)``.
+    - Engineering RAW comparison checks whether both backups have ``raw_status == 'READY'``
+      and a verified ``raw_receipt_sha256``.
+    - Detects all intermediate snapshots of the same project without RAW (e.g. ``copy_only``
+      or ``FAILED`` RAW) sitting between the effective RAW comparison endpoints.
+    - When ``before`` has no READY RAW but ``after`` does, locates the nearest earlier
+      verified backup of the SAME project with READY RAW and flags ``base_shifted = True``
+      so the UI explicitly states the actual engineering baseline instead of guessing silently.
+    - Never substitutes an older snapshot for ``after`` when ``after`` itself lacks READY RAW.
+    """
+    ws = _source_path(workspace)
+    before = get_backup(ws, before_backup_id)
+    after = get_backup(ws, after_backup_id)
+    if before is None:
+        raise BackupVaultError(f'BACKUP_NOT_FOUND: {before_backup_id}')
+    if after is None:
+        raise BackupVaultError(f'BACKUP_NOT_FOUND: {after_backup_id}')
+
+    # Normalize chronological order unless caller explicitly requested a reversed pair (e.g. Swap button).
+    swapped = False
+    if not preserve_order and (before['created_utc'], before['backup_id']) > (after['created_utc'], after['backup_id']):
+        before, after = after, before
+        swapped = True
+
+    same_origin = (
+        before['project_id'] == after['project_id']
+        and before['source_identity'] == after['source_identity']
+    )
+
+    project_history: list[dict] = []
+    if same_origin:
+        with closing(_connect_db(ws)) as db:
+            rows = db.execute(
+                '''SELECT * FROM backups
+                   WHERE project_id = ?
+                   ORDER BY created_utc ASC, backup_id ASC''',
+                (before['project_id'],),
+            ).fetchall()
+        project_history = [_row_to_backup_dict(r) for r in rows]
+
+    def _has_ready_raw(rec: dict) -> bool:
+        return rec.get('raw_status') == 'READY' and bool(rec.get('raw_receipt_sha256'))
+
+    def _order_key(rec: dict) -> tuple[str, str]:
+        return (str(rec.get('created_utc') or ''), str(rec.get('backup_id') or ''))
+
+    b_key = _order_key(before)
+    a_key = _order_key(after)
+    lo_key, hi_key = (b_key, a_key) if b_key <= a_key else (a_key, b_key)
+
+    skipped_between_requested = [
+        {
+            'backup_id': r['backup_id'],
+            'created_utc': r['created_utc'],
+            'raw_status': r['raw_status'],
+            'raw_error': r.get('raw_error') or '',
+            'source_origin': r.get('source_origin') or '',
+        }
+        for r in project_history
+        if lo_key < _order_key(r) < hi_key and not _has_ready_raw(r)
+    ]
+
+    engineering_mode = 'UNAVAILABLE'
+    unavailable_reason = ''
+    effective_before: dict | None = None
+    effective_after: dict | None = None
+    base_shifted = False
+    skipped_without_raw = list(skipped_between_requested)
+
+    if not _has_ready_raw(after):
+        engineering_mode = 'UNAVAILABLE'
+        unavailable_reason = f"AFTER_RAW_{after.get('raw_status', 'NONE')}"
+    elif _has_ready_raw(before):
+        engineering_mode = 'EXACT_PAIR'
+        effective_before = before
+        effective_after = after
+        base_shifted = False
+    elif same_origin and b_key <= a_key:
+        # Look for the nearest earlier verified backup of the SAME project with READY RAW.
+        earlier_ready = [
+            r for r in project_history
+            if _order_key(r) < b_key and r.get('integrity') == 'VERIFIED' and _has_ready_raw(r)
+        ]
+        if earlier_ready:
+            fallback = earlier_ready[-1]
+            engineering_mode = 'SHIFTED_BEFORE_BASE'
+            effective_before = fallback
+            effective_after = after
+            base_shifted = True
+            f_key = _order_key(fallback)
+            skipped_without_raw = [
+                {
+                    'backup_id': r['backup_id'],
+                    'created_utc': r['created_utc'],
+                    'raw_status': r['raw_status'],
+                    'raw_error': r.get('raw_error') or '',
+                    'source_origin': r.get('source_origin') or '',
+                }
+                for r in project_history
+                if f_key < _order_key(r) < a_key and not _has_ready_raw(r)
+            ]
+        else:
+            engineering_mode = 'UNAVAILABLE'
+            unavailable_reason = f"BEFORE_RAW_{before.get('raw_status', 'NONE')}"
+    else:
+        engineering_mode = 'UNAVAILABLE'
+        unavailable_reason = f"BEFORE_RAW_{before.get('raw_status', 'NONE')}"
+
+    return {
+        'swapped_order': swapped,
+        'same_project_origin': same_origin,
+        'requested_before': before,
+        'requested_after': after,
+        'file_before': before,
+        'file_after': after,
+        'engineering_mode': engineering_mode,
+        'unavailable_reason': unavailable_reason,
+        'base_shifted': base_shifted,
+        'effective_before': effective_before,
+        'effective_after': effective_after,
+        'skipped_intermediate_backups': skipped_between_requested,
+        'skipped_without_raw': skipped_without_raw,
     }

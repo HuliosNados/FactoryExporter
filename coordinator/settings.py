@@ -42,7 +42,9 @@ DEFAULT_VERIFICATION_POLICY = {
     'source_freshness_check': 'strict',
 }
 
+PLC_BACKUP_MODES = ('copy_only', 'copy_raw')
 DEFAULT_PLC_BACKUP_POLICY = {
+    'backup_mode': 'copy_only',
     'auto_enabled': False,
     'interval_minutes': 15,
     'quiet_seconds': 60,
@@ -51,6 +53,19 @@ DEFAULT_PLC_BACKUP_POLICY = {
     'keep_days': 90,
     'min_keep_per_project': 3,
     'max_vault_bytes': 0,
+}
+
+INDEX_PROJECT_POLICIES = ('track_latest', 'pinned')
+DEFAULT_INDEX_REFRESH_POLICY = {
+    'auto_enabled': False,
+    'coalesce_seconds': 90,
+    'default_project_policy': 'track_latest',
+    'allow_partial_replace': False,
+    'include_new_projects': False,
+    'min_free_ram_mb': 1536,
+    'auto_prune': False,
+    'keep_snapshots': 3,
+    'project_policies': {},
 }
 
 _ALLOWED_OVERRIDE_FIELDS = frozenset({
@@ -105,7 +120,10 @@ def _validate_plc_backup_policy(raw, *, base: dict | None = None) -> dict:
     if not isinstance(raw, dict) or set(raw) - set(DEFAULT_PLC_BACKUP_POLICY):
         raise ValueError('PLC_BACKUP_POLICY_INVALID')
     for key, value in raw.items():
-        if key in ('auto_enabled', 'defer_when_siemens_open', 'retention_enabled'):
+        if key == 'backup_mode':
+            if not isinstance(value, str) or value not in PLC_BACKUP_MODES:
+                raise ValueError('PLC_BACKUP_POLICY_INVALID')
+        elif key in ('auto_enabled', 'defer_when_siemens_open', 'retention_enabled'):
             if type(value) is not bool:
                 raise ValueError('PLC_BACKUP_POLICY_INVALID')
         elif key == 'interval_minutes':
@@ -124,6 +142,48 @@ def _validate_plc_backup_policy(raw, *, base: dict | None = None) -> dict:
             if type(value) is not int or value < 0:
                 raise ValueError('PLC_BACKUP_POLICY_INVALID')
         merged[key] = value
+    return merged
+
+
+def _validate_index_refresh_policy(raw, *, base: dict | None = None) -> dict:
+    merged = dict(DEFAULT_INDEX_REFRESH_POLICY if base is None else base)
+    merged['project_policies'] = dict(merged.get('project_policies') or {})
+    if raw is None:
+        return merged
+    if not isinstance(raw, dict) or set(raw) - set(DEFAULT_INDEX_REFRESH_POLICY):
+        raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+    for key, value in raw.items():
+        if key in ('auto_enabled', 'allow_partial_replace', 'include_new_projects', 'auto_prune'):
+            if type(value) is not bool:
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            merged[key] = value
+        elif key == 'coalesce_seconds':
+            if type(value) is not int or not (60 <= value <= 180):
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            merged[key] = value
+        elif key == 'default_project_policy':
+            if not isinstance(value, str) or value not in INDEX_PROJECT_POLICIES:
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            merged[key] = value
+        elif key == 'min_free_ram_mb':
+            if type(value) is not int or not (256 <= value <= 65536):
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            merged[key] = value
+        elif key == 'keep_snapshots':
+            if type(value) is not int or not (2 <= value <= 100):
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            merged[key] = value
+        elif key == 'project_policies':
+            if not isinstance(value, dict):
+                raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+            clean_map = {}
+            for pid, mode in value.items():
+                if not isinstance(pid, str) or not pid.strip():
+                    raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+                if not isinstance(mode, str) or mode not in INDEX_PROJECT_POLICIES:
+                    raise ValueError('INDEX_REFRESH_POLICY_INVALID')
+                clean_map[pid.strip()] = mode
+            merged['project_policies'] = clean_map
     return merged
 
 
@@ -190,6 +250,10 @@ class Settings:
     project_overrides: dict = field(default_factory=dict)
     plc_backup_vault: Path | None = None
     plc_backup_policy: dict = field(default_factory=lambda: dict(DEFAULT_PLC_BACKUP_POLICY))
+    index_refresh_policy: dict = field(default_factory=lambda: {
+        **DEFAULT_INDEX_REFRESH_POLICY,
+        'project_policies': {},
+    })
 
 
 def load_settings(path: Path) -> Settings:
@@ -205,8 +269,9 @@ def load_settings(path: Path) -> Settings:
     allowed_doc = {
         'schema', 'native_enabled', 'classic_enabled', 'classic_engine', 'environment_profile',
         'campaign_profile', 'backup_destination', 'plc_backup_vault', 'plc_backup_policy',
-        'scratch_directory', 'resource_limits', 'legacy_imports', 'allow_low_memory',
-        'low_memory_policy', 'winccflex_sql_instance', 'verification_policy', 'project_overrides',
+        'index_refresh_policy', 'scratch_directory', 'resource_limits', 'legacy_imports',
+        'allow_low_memory', 'low_memory_policy', 'winccflex_sql_instance',
+        'verification_policy', 'project_overrides',
     }
     if doc.get('schema')!='factory-settings-v1' or set(doc)-allowed_doc:
         raise ValueError('SETTINGS_SCHEMA')
@@ -228,6 +293,7 @@ def load_settings(path: Path) -> Settings:
     backup=Path(doc['backup_destination']).absolute() if doc.get('backup_destination') else None
     plc_backup_vault=Path(doc['plc_backup_vault']).resolve() if doc.get('plc_backup_vault') else None
     plc_backup_policy=_validate_plc_backup_policy(doc.get('plc_backup_policy'))
+    index_refresh_policy=_validate_index_refresh_policy(doc.get('index_refresh_policy'))
     scratch=Path(doc['scratch_directory']).resolve() if doc.get('scratch_directory') else None
     limits=_validate_resource_limits(doc.get('resource_limits',{}))
     verification_policy=_validate_verification_policy(doc.get('verification_policy'))
@@ -240,7 +306,7 @@ def load_settings(path: Path) -> Settings:
         profile('campaign_profile'), backup, classic_enabled, scratch, limits,
         allow_low_memory, instance.split('\\')[-1].upper(), low_memory_policy,
         classic_engine, verification_policy, project_overrides, plc_backup_vault,
-        plc_backup_policy,
+        plc_backup_policy, index_refresh_policy,
     )
 
 
@@ -263,7 +329,7 @@ def effective_settings_for_source(path: Path, source_path: str | Path | None) ->
         base.campaign_profile, base.backup_destination, base.classic_enabled, scratch,
         merged_limits, base.allow_low_memory, base.winccflex_sql_instance,
         base.low_memory_policy, engine, merged_policy, base.project_overrides,
-        base.plc_backup_vault, base.plc_backup_policy,
+        base.plc_backup_vault, base.plc_backup_policy, base.index_refresh_policy,
     )
 
 
@@ -359,6 +425,16 @@ def set_plc_backup_policy(path: Path, policy: dict) -> Settings:
     current = _validate_plc_backup_policy(doc.get('plc_backup_policy'))
     merged = _validate_plc_backup_policy(policy, base=current)
     doc['plc_backup_policy'] = merged
+    atomic_json(config, doc)
+    return load_settings(root)
+
+
+def set_index_refresh_policy(path: Path, policy: dict) -> Settings:
+    """Persist validated FTS5 background index auto-refresh policy (Stage I1; auto stays off by default)."""
+    root, config, doc = _load_doc(path)
+    current = _validate_index_refresh_policy(doc.get('index_refresh_policy'))
+    merged = _validate_index_refresh_policy(policy, base=current)
+    doc['index_refresh_policy'] = merged
     atomic_json(config, doc)
     return load_settings(root)
 

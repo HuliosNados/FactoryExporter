@@ -10,6 +10,15 @@ from .store import now
 from .contracts import STARTER_PROJECT_PROFILE, TIA_PROJECT_PROFILES, WINCC_FLEX_PROJECT_PROFILE
 
 
+def _sync_backup_raw_job(workspace, job_id):
+    """Update derived backup RAW status and clean temporary backup extract if ``job_id`` came from a backup."""
+    try:
+        from .backup_vault import on_job_terminal
+        on_job_terminal(workspace, job_id)
+    except Exception:
+        pass
+
+
 def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
     try:
         with ExecutionLock(store.workspace):
@@ -26,6 +35,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
             if stop():
                 store.transition(identifier,'CANCELLED',cleanup_proven=True)
                 store.clear_queue_pause()
+                _sync_backup_raw_job(store.workspace, identifier)
                 return None
             from .classic_native_reader import is_classic_direct_request, is_native_reader_request
             offline_classic = is_native_reader_request(request)
@@ -38,6 +48,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
             if request['execution_kind']!=adapter.kind:
                 store.transition(identifier,'BLOCKED',error='ADAPTER_KIND_MISMATCH')
                 store.clear_queue_pause()
+                _sync_backup_raw_job(store.workspace, identifier)
                 return None
             # The in-process reader can run while a prior Siemens session
             # awaits cleanup. The coordinator execution lock still serializes jobs.
@@ -69,6 +80,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 if admission.get('eligible') is not True:
                     store.transition(identifier,'BLOCKED',admission=admission,error='PREFLIGHT_BLOCKED')
                     store.clear_queue_pause()
+                    _sync_backup_raw_job(store.workspace, identifier)
                     return None
                 if request['operation']=='continue':
                     checkpoint=request['checkpoint'];previous=store.status(checkpoint['job_id'])
@@ -157,6 +169,7 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                     except Exception as snapshot_error:
                         store.progress(identifier,snapshot_status='FAILED',snapshot_error=str(snapshot_error)[:512])
                 store.progress(identifier,finished_utc=now(),heartbeat_utc=now())
+                _sync_backup_raw_job(store.workspace, identifier)
                 return result
             except NativeQueuePause as error:
                 current=store.status(identifier)
@@ -168,22 +181,31 @@ def run_next(store,adapter,*,retry_paused=False,ingest_inbox=True):
                 else:
                     store.transition(identifier,'FAILED',cleanup_proven=getattr(adapter,'cleanup_confirmed',False),
                                      sealed=False,error=str(error))
+                    _sync_backup_raw_job(store.workspace, identifier)
                 return None
             except InterruptedExecution as e:
                 store.clear_queue_pause()
-                store.transition(identifier,'INTERRUPTED',sealed=False,cleanup_proven=adapter.kind=='SIMULATED',finished_utc=now(),error=str(e));return None
+                store.transition(identifier,'INTERRUPTED',sealed=False,cleanup_proven=adapter.kind=='SIMULATED',finished_utc=now(),error=str(e))
+                _sync_backup_raw_job(store.workspace, identifier)
+                return None
             except StopRequested as e:
                 store.clear_queue_pause()
-                store.transition(identifier,'CANCELLED',sealed=False,cleanup_proven=adapter.kind=='SIMULATED' or getattr(adapter,'cleanup_confirmed',False),finished_utc=now(),error=str(e));return None
+                store.transition(identifier,'CANCELLED',sealed=False,cleanup_proven=adapter.kind=='SIMULATED' or getattr(adapter,'cleanup_confirmed',False),finished_utc=now(),error=str(e))
+                _sync_backup_raw_job(store.workspace, identifier)
+                return None
             except NeedsUserAction as e:
                 store.clear_queue_pause()
                 cleanup=adapter.kind=='SIMULATED' or getattr(adapter,'cleanup_confirmed',False)
                 store.transition(identifier,'BLOCKED' if cleanup else 'FAILED',sealed=False,cleanup_proven=cleanup,
-                    recoverable=False,error=str(e)[:512]);return None
+                    recoverable=False,error=str(e)[:512])
+                _sync_backup_raw_job(store.workspace, identifier)
+                return None
             except Exception as e:
                 store.clear_queue_pause()
                 cleanup=adapter.kind=='SIMULATED' or getattr(adapter,'cleanup_confirmed',False)
                 store.transition(identifier,'FAILED',sealed=False,cleanup_proven=cleanup,
                     recoverable=isinstance(e,OSError) and cleanup and adapter.kind!='NATIVE',
-                    finished_utc=now(),error=type(e).__name__+':'+str(e)[:512]);return None
+                    finished_utc=now(),error=type(e).__name__+':'+str(e)[:512])
+                _sync_backup_raw_job(store.workspace, identifier)
+                return None
     except Busy:return None

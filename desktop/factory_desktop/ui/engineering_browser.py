@@ -57,6 +57,7 @@ class EngineeringBrowser(QWidget):
     route_changed = Signal()
     package_count_changed = Signal(int)
     index_connection_changed = Signal(object)
+    _auto_refresh_progress = Signal(object)
     def __init__(self,workspace,tasks,parent=None):
         super().__init__(parent);self.workspace=Path(workspace);self.tasks=tasks
         self._generation=0;self._version_request=0;self._packs={};self._current=None;self._catalog=None;self._scan=None;self._library_epoch=0;self._write_lock=threading.RLock()
@@ -130,9 +131,19 @@ class EngineeringBrowser(QWidget):
         self.documents.view_changed.connect(lambda mode:self._page_changed());self.documents.back_to_project.connect(self.show_owner)
         if hasattr(self.documents,'back_to_catalogue'):self.documents.back_to_catalogue.connect(self.show_catalogue)
         self._index_choices=[];self._index_selection_pending=False;self._index_empty_prompted=False
+        from coordinator.index_refresh import IndexRefreshCoordinator
+        self._index_refresher = IndexRefreshCoordinator(self.workspace)
+        self._index_refresh_running = False
+        self._index_refresh_timer = QTimer(self)
+        self._index_refresh_timer.setInterval(15_000)
+        self._index_refresh_timer.timeout.connect(self._tick_index_auto_refresh)
+        self._auto_refresh_progress.connect(self._on_auto_refresh_progress)
         from factory_desktop.services.pack_payloads import index_objects
-        self.index_browser=LibraryIndexBrowser(tasks,self._read_catalog,self._index_selections,lambda catalog,choices:index_objects(catalog,choices,self.workspace),self,prepare_catalog=self._prepare_index,selection_snapshot=lambda:copy.deepcopy(self._index_choices))
+        self.index_browser=LibraryIndexBrowser(tasks,self._read_catalog,self._index_selections,lambda catalog,choices:index_objects(catalog,choices,self.workspace),self,prepare_catalog=self._prepare_index,selection_snapshot=lambda:copy.deepcopy(self._index_choices),workspace=self.workspace)
         self.index_browser.active_snapshot_changed.connect(self._publish_index_connection)
+        self.index_browser.auto_refresh_requested.connect(lambda: self.run_index_auto_refresh(force=True))
+        self.index_browser.auto_refresh_cancel_requested.connect(self._index_refresher.cancel_active)
+        self.index_browser.auto_refresh_policy_changed.connect(self._on_index_auto_policy_changed)
         self.index_browser.source_requested.connect(self.open_index_source);self.index_browser.choose_sources_requested.connect(self.choose_library_index_sources);self.stack.addWidget(self.index_browser)
         from .pack_transfer import PackTransfer
         from factory_desktop.services.pack_payloads import resolve_payloads
@@ -142,6 +153,15 @@ class EngineeringBrowser(QWidget):
             system_selection_metadata=lambda ids,sids:selection_catalog(self._catalog,list(self._packs.values()),ids,system_ids=sids))
         self.transfer.busy_changed.connect(self._storage_busy_changed)
         self.stack.addWidget(self.transfer);self.transfer.completed.connect(self._refresh_after_library_change)
+        from .live_diagnostics import LiveDiagnosticsView
+        self.live_diagnostics = LiveDiagnosticsView(
+            self.workspace,
+            tasks,
+            store_root_provider=lambda: (self._catalog.root if self._catalog is not None else (self._root or self._destination or None)),
+            projects_provider=lambda: list(self._packs.values()),
+            parent=self,
+        )
+        self.stack.addWidget(self.live_diagnostics)
         self.versions.itemActivated.connect(lambda item,col:self.open_version(item.data(0,Qt.ItemDataRole.UserRole)))
         self.catalogue.open_project.connect(self.open_project);self.catalogue.create_system.connect(self.create_system)
         self.catalogue.open_system.connect(self.open_system)
@@ -267,6 +287,81 @@ class EngineeringBrowser(QWidget):
         self._trace_request+=1;self._trace_pin=None
         self._raw_loaded_key=None;self._raw_loaded_components=set();self._return_to_trace=None
         self.refresh(self._destination,self._source_projects,force=True)
+        self.notify_index_library_changed('library_updated')
+
+    def _on_auto_refresh_progress(self, payload: dict):
+        if self._index_refresh_running:
+            self.index_browser.update_auto_refresh_status({
+                'status': 'BUILDING',
+                'progress': dict(payload or {}),
+            })
+
+    def _on_index_auto_policy_changed(self):
+        from coordinator.settings import load_settings
+        try:
+            enabled = bool(load_settings(self.workspace).index_refresh_policy.get('auto_enabled', False))
+        except (OSError, ValueError):
+            enabled = False
+        self.index_browser._sync_auto_refresh_button()
+        if enabled:
+            self._index_refresh_timer.start()
+            self.notify_index_library_changed('policy_updated')
+        else:
+            self._index_refresh_timer.stop()
+            if not self._index_refresh_running:
+                self.index_browser.update_auto_refresh_status({'status': 'IDLE'})
+
+    def notify_index_library_changed(self, reason: str = 'library_updated'):
+        """Queue a coalesced background FTS5 index refresh when Stage I1 auto-refresh is enabled."""
+        from coordinator.settings import load_settings
+        try:
+            enabled = bool(load_settings(self.workspace).index_refresh_policy.get('auto_enabled', False))
+        except (OSError, ValueError):
+            return
+        if not enabled or self._catalog is None:
+            return
+        snap = self._index_refresher.notify_change(reason)
+        self.index_browser.update_auto_refresh_status(snap)
+        if not self._index_refresh_timer.isActive():
+            self._index_refresh_timer.start()
+
+    def _tick_index_auto_refresh(self):
+        snap = self._index_refresher.status_snapshot()
+        self.index_browser.update_auto_refresh_status(snap)
+        if self._index_refresher.is_due():
+            self.run_index_auto_refresh(force=False)
+
+    def run_index_auto_refresh(self, *, force: bool = False):
+        """Run one background Stage I1 FTS5 refresh cycle off the GUI thread with conditional activation."""
+        if self._index_refresh_running or self.index_browser._busy or self._catalog is None:
+            return
+        catalog = self._catalog
+        self._index_refresh_running = True
+        self.index_browser.update_auto_refresh_status({'status': 'BUILDING', 'progress': {'processed': 0, 'total': 0}})
+
+        def _work():
+            from factory_desktop.services.pack_payloads import index_objects
+            return self._index_refresher.run_once(
+                catalog,
+                lambda cat, choices: index_objects(cat, choices, self.workspace),
+                force=force,
+                on_progress=lambda info: self._auto_refresh_progress.emit(dict(info or {})),
+            )
+
+        def _done(res: dict):
+            self._index_refresh_running = False
+            self.index_browser.update_auto_refresh_status(self._index_refresher.status_snapshot())
+            if res.get('activated'):
+                self.index_browser.refresh(preferred=res.get('index_id'))
+                self._publish_index_connection(True)
+            elif res.get('built_index_id'):
+                self.index_browser.refresh()
+
+        def _fail(err: str):
+            self._index_refresh_running = False
+            self.index_browser.update_auto_refresh_status(self._index_refresher.status_snapshot())
+
+        self.tasks.start(_work, _done, _fail)
 
     def refresh(self,destination,projects=(),*,force=False):
         """Read SQLite and receipt observations once per source signature, unless forced."""
@@ -982,10 +1077,13 @@ class EngineeringBrowser(QWidget):
             if generation!=self._version_request:return
             loaded, rows = data
             try:
+                old_lbl = str(selected[0].get('exported_at') or '')[:16].replace('T', ' ')
+                new_lbl = str(selected[1].get('exported_at') or '')[:16].replace('T', ' ')
                 self._comparison=VersionComparison(
                     self.workspace, self.tasks, loaded[0]['raws'], loaded[1]['raws'],
                     after_complete, self,
                     before_profile=before_prof, after_profile=after_prof, precomputed_rows=rows,
+                    old_label=old_lbl, new_label=new_lbl, auto_select=True,
                 )
                 self._comparison.open()
             except ValueError as error:self.notice.setText(str(error))
@@ -1138,6 +1236,12 @@ class EngineeringBrowser(QWidget):
             self._index_selector=IndexSelection(projects,wizard if wizard.isVisible() else self,defaults=defaults)
             def chosen(choices):
                 self._index_choices=choices;self._sync_index_choices();self.stack.setCurrentWidget(browser);self.back.show();self.crumb.setText('Индекс Copilot');self._page_changed()
+                if self._catalog is not None:
+                    from coordinator import pack_index
+                    try:
+                        pack_index.bump_selection_version(self._catalog)
+                    except (OSError, ValueError):
+                        pass
                 if self._catalog and browser.snapshots.count()==0:browser.refresh()
                 elif not self._catalog:
                     browser.selection_info.setText(browser.selection_info.text()+'\nКаталог будет сохранён в выбранной папке выгрузки.')
@@ -1164,6 +1268,12 @@ class EngineeringBrowser(QWidget):
             self.stack.setCurrentWidget(self.transfer);self.back.show();return
         if self.stack.currentWidget() is not self.transfer:self.transfer.refresh(list(self._packs.values()),self._catalog.list_systems() if self._catalog else [])
         self.stack.setCurrentWidget(self.transfer);self.back.show();self.crumb.setText('Перенос инженерных пакетов');self._page_changed()
+
+    def show_live_diagnostics(self):
+        self.documents.cancel_search(invalidate=True);self._current=None;self._current_system=None;self.notice.clear()
+        self._version_request+=1
+        self.stack.setCurrentWidget(self.live_diagnostics);self.back.hide();self.crumb.setText('Диагностика ПЛК');self._page_changed()
+        self.live_diagnostics.refresh()
 
     def _index_selections(self,catalog,choices=None):
         from factory_desktop.services.library_selection import resolve_index_choices

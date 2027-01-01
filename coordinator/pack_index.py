@@ -14,6 +14,39 @@ _PDF_PAGES=OrderedDict()
 _PDF_LOCK=Lock()
 _VERIFIED=OrderedDict()
 _VERIFIED_LOCK=Lock()
+_ACTIVE_READERS: dict[tuple[str, str], int] = {}
+_ACTIVE_READERS_LOCK = Lock()
+
+
+def _reader_root_key(catalog_or_root) -> str:
+    root = catalog_or_root.root if hasattr(catalog_or_root, 'root') else catalog_or_root
+    return str(Path(root).resolve()).casefold()
+
+
+@contextmanager
+def acquire_index_reader(catalog_or_root, index_id: str):
+    """Register an active read-only reader (e.g. MCP session / GUI) in memory without disk writes."""
+    key = (_reader_root_key(catalog_or_root), str(index_id))
+    with _ACTIVE_READERS_LOCK:
+        _ACTIVE_READERS[key] = _ACTIVE_READERS.get(key, 0) + 1
+    try:
+        yield
+    finally:
+        with _ACTIVE_READERS_LOCK:
+            remaining = _ACTIVE_READERS.get(key, 0) - 1
+            if remaining <= 0:
+                _ACTIVE_READERS.pop(key, None)
+            else:
+                _ACTIVE_READERS[key] = remaining
+
+
+def active_index_readers(catalog_or_root, index_id: str | None = None):
+    """Return active in-process reader counts for one index_id or all indexes under a library root."""
+    rkey = _reader_root_key(catalog_or_root)
+    with _ACTIVE_READERS_LOCK:
+        if index_id is not None:
+            return _ACTIVE_READERS.get((rkey, str(index_id)), 0)
+        return {idx: cnt for (rk, idx), cnt in _ACTIVE_READERS.items() if rk == rkey and cnt > 0}
 
 def _signature(path):
     # Unsupported change identity never authorizes a metadata-only cache hit.
@@ -113,6 +146,8 @@ def _registry(catalog,write=False):
             db.execute('CREATE TABLE IF NOT EXISTS owner(library_id TEXT PRIMARY KEY,schema_version INTEGER)')
             db.execute('CREATE TABLE IF NOT EXISTS snapshots(index_id TEXT PRIMARY KEY,manifest TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS activation(sequence INTEGER PRIMARY KEY AUTOINCREMENT,index_id TEXT,created_at TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS selection_meta(singleton INTEGER PRIMARY KEY CHECK(singleton=1),selection_version INTEGER NOT NULL DEFAULT 0,updated_at TEXT)')
+            db.execute('INSERT OR IGNORE INTO selection_meta(singleton,selection_version,updated_at) VALUES (1,0,\'\')')
         owners=db.execute('SELECT * FROM owner').fetchall()
         if not owners and (write or ephemeral):db.execute('INSERT INTO owner VALUES (?,1)',(catalog.library_id,))
         elif len(owners)!=1 or tuple(owners[0])!=(catalog.library_id,1):raise CatalogError('INDEX_REGISTRY_OWNER')
@@ -177,6 +212,58 @@ def verify_index(catalog,index_id):
             while len(_VERIFIED)>16:_VERIFIED.popitem(last=False)
     return True
 
+def _read_selection_version(db) -> int:
+    try:
+        row = db.execute('SELECT selection_version FROM selection_meta WHERE singleton=1').fetchone()
+        return int(row[0]) if row is not None else 0
+    except sqlite3.OperationalError:
+        return 0
+
+
+def get_selection_version(catalog) -> int:
+    """Return monotonic counter incremented on explicit manual source-selection changes."""
+    with _registry(catalog) as db:
+        return _read_selection_version(db)
+
+
+def bump_selection_version(catalog) -> int:
+    """Atomically increment selection_version when the user explicitly changes index source choices."""
+    with _registry(catalog, True) as db:
+        db.execute(
+            'UPDATE selection_meta SET selection_version = selection_version + 1, updated_at = ? WHERE singleton = 1',
+            (_now(),),
+        )
+        return _read_selection_version(db)
+
+
+def get_active_index_state(catalog) -> dict:
+    """Read active ``(sequence, index_id, selection_version, manifest)`` in one consistent transaction."""
+    with _registry(catalog) as db:
+        sel_ver = _read_selection_version(db)
+        row = db.execute('SELECT sequence, index_id, created_at FROM activation ORDER BY sequence DESC LIMIT 1').fetchone()
+        if row is None:
+            return {
+                'sequence': None,
+                'index_id': None,
+                'created_at': None,
+                'selection_version': sel_ver,
+                'manifest': None,
+            }
+        snap = db.execute('SELECT manifest FROM snapshots WHERE index_id=?', (row['index_id'],)).fetchone()
+        if snap is None:
+            raise CatalogError('INDEX_NOT_FOUND')
+        manifest = json.loads(snap[0])
+        if manifest.get('schema') != SCHEMA or manifest.get('library_id') != catalog.library_id or manifest.get('relative_path') != f"Indexes/{row['index_id']}/index.sqlite":
+            raise CatalogError('INDEX_MANIFEST_INVALID')
+        return {
+            'sequence': int(row['sequence']),
+            'index_id': row['index_id'],
+            'created_at': row['created_at'],
+            'selection_version': sel_ver,
+            'manifest': manifest,
+        }
+
+
 def get_active_index(catalog):
     with _registry(catalog) as db:row=db.execute('SELECT index_id FROM activation ORDER BY sequence DESC LIMIT 1').fetchone()
     return get_index(catalog,row[0]) if row else None
@@ -188,6 +275,66 @@ def activate_index(catalog,index_id):
         db.execute('INSERT INTO activation(index_id,created_at) VALUES (?,?)',(index_id,_now()))
     return get_index(catalog,index_id)
 
+
+def activate_index_if_unchanged(
+    catalog,
+    index_id,
+    *,
+    expected_sequence: int | None,
+    expected_index_id: str | None,
+    expected_selection_version: int | None = None,
+) -> dict:
+    """Conditionally activate ``index_id`` in one short transaction iff no manual switch occurred.
+
+    Protects against Scenario I01 (including ``A -> C -> A`` where ``index_id`` returned to ``A``
+    but ``activation.sequence`` advanced, and manual source-selection changes during build).
+    """
+    verify_index(catalog, index_id)
+    with _registry(catalog, True) as db:
+        snap = db.execute('SELECT manifest FROM snapshots WHERE index_id=?', (index_id,)).fetchone()
+        if snap is None:
+            raise CatalogError('INDEX_NOT_FOUND')
+        cur_sel_ver = _read_selection_version(db)
+        cur_row = db.execute('SELECT sequence, index_id FROM activation ORDER BY sequence DESC LIMIT 1').fetchone()
+        cur_seq = int(cur_row['sequence']) if cur_row is not None else None
+        cur_id = cur_row['index_id'] if cur_row is not None else None
+
+        if cur_seq != expected_sequence or cur_id != expected_index_id:
+            return {
+                'activated': False,
+                'reason': 'ACTIVATION_SEQUENCE_CHANGED',
+                'expected_sequence': expected_sequence,
+                'expected_index_id': expected_index_id,
+                'current_sequence': cur_seq,
+                'current_index_id': cur_id,
+                'current_selection_version': cur_sel_ver,
+                'manifest': json.loads(snap[0]),
+            }
+        if expected_selection_version is not None and cur_sel_ver != expected_selection_version:
+            return {
+                'activated': False,
+                'reason': 'SELECTION_VERSION_CHANGED',
+                'expected_sequence': expected_sequence,
+                'expected_index_id': expected_index_id,
+                'current_sequence': cur_seq,
+                'current_index_id': cur_id,
+                'expected_selection_version': expected_selection_version,
+                'current_selection_version': cur_sel_ver,
+                'manifest': json.loads(snap[0]),
+            }
+        cursor = db.execute('INSERT INTO activation(index_id,created_at) VALUES (?,?)', (index_id, _now()))
+        new_seq = int(cursor.lastrowid)
+        manifest = json.loads(snap[0])
+    return {
+        'activated': True,
+        'reason': 'ACTIVATED',
+        'sequence': new_seq,
+        'index_id': index_id,
+        'current_selection_version': cur_sel_ver,
+        'manifest': manifest,
+    }
+
+
 def rollback_index(catalog,index_id=None):
     if index_id is None:
         active=get_active_index(catalog)
@@ -198,18 +345,87 @@ def rollback_index(catalog,index_id=None):
 
 def remove_index(catalog,index_id):
     manifest=get_index(catalog,index_id)
+    if active_index_readers(catalog, index_id) > 0:
+        raise CatalogError('INDEX_READER_ACTIVE')
+    path=within(catalog.root,manifest['relative_path'])
     with _registry(catalog,True) as db:
         row=db.execute('SELECT index_id FROM activation ORDER BY sequence DESC LIMIT 1').fetchone()
         if row and row[0]==index_id:raise CatalogError('INDEX_ACTIVE_DELETE_FORBIDDEN')
+        if active_index_readers(catalog, index_id) > 0:
+            raise CatalogError('INDEX_READER_ACTIVE')
+        if path.exists():
+            try:
+                path.unlink()
+            except PermissionError as exc:
+                raise CatalogError('INDEX_READER_ACTIVE') from exc
         db.execute('DELETE FROM snapshots WHERE index_id=?',(index_id,))
         db.execute('DELETE FROM activation WHERE index_id=?',(index_id,))
-    path=within(catalog.root,manifest['relative_path']);path.unlink(missing_ok=True)
     try:path.parent.rmdir()
     except OSError:pass
     if manifest.get('document_revisions'):
         from .pack_documents import Documents
         docs=Documents(catalog)
         for revision in manifest['document_revisions']:docs.release_index_revision(index_id,revision)
+
+
+def prune_old_indexes(
+    catalog,
+    *,
+    keep_snapshots: int = 3,
+    protect_ids=(),
+    reader_probe=None,
+) -> dict:
+    """Safely prune stale inactive snapshots while protecting active, rollback, and reader-bound indexes."""
+    keep_n = max(2, int(keep_snapshots))
+    snapshots = list_indexes(catalog)
+    active = get_active_index(catalog)
+    active_id = active['index_id'] if active else None
+
+    protected = set(str(x) for x in protect_ids if x)
+    if active_id:
+        protected.add(active_id)
+    # Always preserve the latest rollback target alongside the active index.
+    with _registry(catalog) as db:
+        rb = db.execute(
+            'SELECT a.index_id FROM activation a JOIN snapshots s USING(index_id) WHERE a.index_id<>? ORDER BY sequence DESC LIMIT 1',
+            (active_id or '',),
+        ).fetchone()
+        if rb is not None:
+            protected.add(rb['index_id'])
+    # Preserve the newest `keep_n` snapshots.
+    for item in snapshots[:keep_n]:
+        protected.add(item['index_id'])
+
+    deleted: list[str] = []
+    kept: list[str] = []
+    skipped_active_reader: list[str] = []
+
+    for item in snapshots:
+        idx_id = item['index_id']
+        if idx_id in protected:
+            kept.append(idx_id)
+            continue
+        if active_index_readers(catalog, idx_id) > 0:
+            skipped_active_reader.append(idx_id)
+            kept.append(idx_id)
+            continue
+        if callable(reader_probe) and reader_probe(idx_id):
+            skipped_active_reader.append(idx_id)
+            kept.append(idx_id)
+            continue
+        try:
+            remove_index(catalog, idx_id)
+            deleted.append(idx_id)
+        except CatalogError as exc:
+            if 'INDEX_READER_ACTIVE' in str(exc):
+                skipped_active_reader.append(idx_id)
+            kept.append(idx_id)
+
+    return {
+        'deleted': deleted,
+        'kept': kept,
+        'skipped_active_reader': skipped_active_reader,
+    }
 
 
 def _pins(catalog,version):
